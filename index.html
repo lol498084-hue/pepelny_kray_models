@@ -1,0 +1,1663 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Пепельный Край — Мини ММО РПГ</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link href="https://fonts.googleapis.com/css2?family=Press+Start+2P&family=Inter:wght@400;600;700&display=swap" rel="stylesheet">
+  <style>
+    * { box-sizing: border-box; user-select: none; }
+    body {
+      margin: 0;
+      padding: 0;
+      overflow: hidden;
+      background: #0c0a0d;
+      color: #f4f4f5;
+      font-family: 'Inter', sans-serif;
+    }
+    .font-pixel { font-family: 'Press Start 2P', monospace; }
+    canvas {
+      display: block;
+      image-rendering: pixelated;
+      image-rendering: crisp-edges;
+    }
+    .hud-panel {
+      background: rgba(15, 13, 18, 0.88);
+      border: 2px solid rgba(161, 161, 170, 0.35);
+      box-shadow: 0 4px 20px rgba(0, 0, 0, 0.6);
+      backdrop-filter: blur(4px);
+    }
+    .skill-btn {
+      transition: transform 0.08s ease, border-color 0.15s ease;
+    }
+    .skill-btn:active { transform: scale(0.92); }
+    .inv-slot {
+      background: rgba(24, 24, 27, 0.9);
+      border: 2px solid rgba(82, 82, 91, 0.6);
+      transition: border-color 0.12s, transform 0.08s;
+    }
+    .inv-slot:hover { border-color: #fbbf24; transform: scale(1.04); }
+    .rarity-common { border-color: #9ca3af !important; color: #e5e7eb; }
+    .rarity-rare { border-color: #38bdf8 !important; color: #7dd3fc; }
+    .rarity-epic { border-color: #c084fc !important; color: #d8b4fe; }
+    .rarity-legendary { border-color: #fbbf24 !important; color: #fde68a; }
+    ::-webkit-scrollbar { width: 6px; }
+    ::-webkit-scrollbar-thumb { background: #52525b; border-radius: 3px; }
+  </style>
+</head>
+<body class="w-screen h-screen relative">
+  <!-- Основной игровой холст -->
+  <canvas id="gameCanvas" class="w-full h-full"></canvas>
+
+  <!-- Баннер названия локации -->
+  <div id="zoneBanner" class="pointer-events-none fixed top-20 left-1/2 -translate-x-1/2 px-6 py-2 rounded-lg hud-panel font-pixel text-xs md:text-sm text-amber-300 opacity-0 transition-opacity duration-500 z-20">
+    Деревня Пепла
+  </div>
+
+  <!-- Верхний HUD: Персонаж -->
+  <div id="playerHud" class="hidden fixed top-3 left-3 hud-panel rounded-xl p-2.5 w-64 md:w-72 z-10">
+    <div class="flex items-center justify-between mb-1.5">
+      <div class="flex items-center gap-2">
+        <span id="hudClassIcon" class="text-lg">⚔️</span>
+        <div>
+          <div id="hudName" class="font-bold text-sm leading-tight text-amber-200">Герой</div>
+          <div id="hudClassLvl" class="text-[11px] text-zinc-400">Воин • Ур. 1</div>
+        </div>
+      </div>
+      <div class="text-right">
+        <div class="text-xs font-bold text-amber-400">🪙 <span id="hudGold">50</span></div>
+        <div id="hudBuffBadge" class="text-[10px] text-emerald-400 hidden"></div>
+      </div>
+    </div>
+    <!-- HP -->
+    <div class="relative h-3.5 bg-zinc-900 rounded overflow-hidden border border-zinc-700 mb-1">
+      <div id="hudHpBar" class="h-full bg-gradient-to-r from-red-700 to-rose-500 transition-all duration-100" style="width:100%"></div>
+      <div id="hudHpText" class="absolute inset-0 text-[9px] font-bold flex items-center justify-center text-white drop-shadow">100 / 100</div>
+    </div>
+    <!-- MP -->
+    <div class="relative h-2.5 bg-zinc-900 rounded overflow-hidden border border-zinc-700 mb-1">
+      <div id="hudMpBar" class="h-full bg-gradient-to-r from-blue-700 to-sky-400 transition-all duration-100" style="width:100%"></div>
+      <div id="hudMpText" class="absolute inset-0 text-[8px] font-bold flex items-center justify-center text-white drop-shadow">100 / 100</div>
+    </div>
+    <!-- XP -->
+    <div class="relative h-1.5 bg-zinc-900 rounded overflow-hidden border border-zinc-700">
+      <div id="hudXpBar" class="h-full bg-amber-400 transition-all duration-150" style="width:0%"></div>
+    </div>
+  </div>
+
+  <!-- Верхний HUD: Полоса босса -->
+  <div id="bossHud" class="hidden fixed top-3 left-1/2 -translate-x-1/2 w-[90vw] max-w-md hud-panel rounded-xl p-2.5 z-10 text-center">
+    <div id="bossTitle" class="font-pixel text-[10px] md:text-xs text-rose-400 mb-1 tracking-wider">☠ ПОВЕЛИТЕЛЬ ПЕПЛА ☠</div>
+    <div class="relative h-4 bg-zinc-950 rounded overflow-hidden border border-zinc-600">
+      <div id="bossHpBar" class="h-full bg-gradient-to-r from-red-900 via-rose-600 to-amber-500 transition-all duration-100" style="width:100%"></div>
+      <div id="bossHpText" class="absolute inset-0 text-[10px] font-bold flex items-center justify-center text-white drop-shadow">1000 / 1000</div>
+    </div>
+    <div id="bossRespawnText" class="hidden text-[10px] text-zinc-400 mt-1">Возрождение...</div>
+  </div>
+
+  <!-- Справа сверху: Миникарта и трекер квестов -->
+  <div id="rightHud" class="hidden fixed top-3 right-3 flex flex-col gap-2 items-end z-10">
+    <div class="hud-panel rounded-xl p-1.5">
+      <canvas id="miniCanvas" width="132" height="132" class="rounded bg-zinc-950"></canvas>
+    </div>
+    <div id="questTracker" class="hud-panel rounded-xl p-2.5 w-52 text-xs">
+      <div class="font-pixel text-[9px] text-amber-300 mb-1">📜 КВЕСТ</div>
+      <div id="questTitle" class="font-semibold text-zinc-100 leading-snug">Поговорите со Старостой</div>
+      <div id="questProgress" class="text-[11px] text-zinc-400 mt-0.5">Найдите Орвина у костра</div>
+    </div>
+  </div>
+
+  <!-- Низ слева: Кнопка Авто-боя -->
+  <div id="bottomLeftHud" class="hidden fixed bottom-3 left-3 z-10">
+    <button id="autoFightBtn" class="hud-panel px-3 py-2 rounded-xl text-xs font-bold text-zinc-300 hover:border-amber-400">
+      ⚔️ АВТО: ВЫКЛ
+    </button>
+  </div>
+
+  <!-- Низ центр: Панель навыков -->
+  <div id="skillBar" class="hidden fixed bottom-3 left-1/2 -translate-x-1/2 hud-panel rounded-2xl p-2 flex items-center gap-1.5 md:gap-2 z-10">
+    <button data-skill="0" class="skill-btn relative w-11 h-11 md:w-12 md:h-12 rounded-xl bg-zinc-900 border-2 border-zinc-600 flex items-center justify-center text-xl">
+      <span id="skIcon0">🔥</span>
+      <span class="absolute top-0.5 left-1 text-[9px] font-bold text-zinc-300">1</span>
+      <span id="skCd0" class="hidden absolute inset-0 bg-black/75 rounded-lg flex items-center justify-center text-xs font-bold text-amber-300"></span>
+    </button>
+    <button data-skill="1" class="skill-btn relative w-11 h-11 md:w-12 md:h-12 rounded-xl bg-zinc-900 border-2 border-zinc-600 flex items-center justify-center text-xl">
+      <span id="skIcon1">❄️</span>
+      <span class="absolute top-0.5 left-1 text-[9px] font-bold text-zinc-300">2</span>
+      <span id="skCd1" class="hidden absolute inset-0 bg-black/75 rounded-lg flex items-center justify-center text-xs font-bold text-amber-300"></span>
+    </button>
+    <button data-skill="2" class="skill-btn relative w-11 h-11 md:w-12 md:h-12 rounded-xl bg-zinc-900 border-2 border-zinc-600 flex items-center justify-center text-xl">
+      <span id="skIcon2">💠</span>
+      <span class="absolute top-0.5 left-1 text-[9px] font-bold text-zinc-300">3</span>
+      <span id="skCd2" class="hidden absolute inset-0 bg-black/75 rounded-lg flex items-center justify-center text-xs font-bold text-amber-300"></span>
+    </button>
+    <div class="w-px h-8 bg-zinc-700 mx-0.5"></div>
+    <button id="btnHpPot" class="skill-btn relative w-11 h-11 md:w-12 md:h-12 rounded-xl bg-zinc-900 border-2 border-rose-700/70 flex items-center justify-center text-lg">
+      🧪
+      <span class="absolute top-0.5 left-1 text-[9px] font-bold text-rose-300">Q</span>
+      <span id="hpPotCount" class="absolute bottom-0 right-1 text-[10px] font-bold text-white">3</span>
+    </button>
+    <button id="btnMpPot" class="skill-btn relative w-11 h-11 md:w-12 md:h-12 rounded-xl bg-zinc-900 border-2 border-sky-700/70 flex items-center justify-center text-lg">
+      💧
+      <span class="absolute top-0.5 left-1 text-[9px] font-bold text-sky-300">R</span>
+      <span id="mpPotCount" class="absolute bottom-0 right-1 text-[10px] font-bold text-white">3</span>
+    </button>
+    <div class="w-px h-8 bg-zinc-700 mx-0.5"></div>
+    <button id="btnInv" class="skill-btn relative w-11 h-11 md:w-12 md:h-12 rounded-xl bg-zinc-900 border-2 border-amber-700/70 flex items-center justify-center text-lg">
+      🎒
+      <span class="absolute top-0.5 left-1 text-[9px] font-bold text-amber-300">I</span>
+    </button>
+  </div>
+
+  <!-- Подсказка взаимодействия с NPC -->
+  <div id="interactHint" class="hidden fixed bottom-20 left-1/2 -translate-x-1/2 hud-panel px-4 py-1.5 rounded-full text-xs font-bold text-amber-300 z-10">
+    [E] Поговорить
+  </div>
+
+  <!-- Меню выбора направления телепорта -->
+  <div id="teleportModal" class="hidden fixed inset-0 bg-black/80 flex items-center justify-center p-4 z-50">
+    <div class="hud-panel rounded-2xl p-5 w-full max-w-lg border-violet-400/50">
+      <div class="flex items-center justify-between mb-2">
+        <div>
+          <div class="font-pixel text-xs text-violet-300">🌀 СЕТЬ ПОРТАЛОВ</div>
+          <div class="text-xs text-zinc-400 mt-2">Выбери, куда отправиться</div>
+        </div>
+        <button onclick="closeTeleportMenu()" class="text-zinc-400 hover:text-white text-2xl">&times;</button>
+      </div>
+      <div id="teleportDestinations" class="grid grid-cols-1 sm:grid-cols-2 gap-2 mt-4"></div>
+      <div class="text-[10px] text-zinc-500 mt-3 text-center">Перемещение восстанавливает 45 HP · Закрыть: Esc</div>
+    </div>
+  </div>
+
+  <!-- Окно выбора класса -->
+  <div id="classOverlay" class="fixed inset-0 bg-black/85 flex items-center justify-center p-4 z-50">
+    <div class="hud-panel rounded-2xl p-6 max-w-4xl w-full text-center border-amber-500/40">
+      <h1 class="font-pixel text-xl md:text-2xl text-amber-400 mb-2">ПЕПЕЛЬНЫЙ КРАЙ</h1>
+      <p class="text-xs md:text-sm text-zinc-400 mb-5">Выберите героя и покорите три проклятые земли</p>
+
+      <div class="mb-3 flex justify-center">
+        <select id="raceSelect" class="bg-zinc-900 border border-zinc-600 rounded-lg px-4 py-2 text-sm text-white w-64">
+          <option value="human">🧑 Человек — сбалансированная раса</option>
+          <option value="elf">🧝 Эльф — скорость и магия</option>
+          <option value="orc">👹 Орк — здоровье и сила</option>
+          <option value="dwarf">⛏️ Дворф — броня и стойкость</option>
+          <option value="demon">😈 Демон — крит и тёмная сила</option>
+          <option value="spirit">👻 Дух — мана и скорость</option>
+        </select>
+      </div>
+      <div class="mb-5 flex justify-center">
+        <input id="heroNameInput" type="text" maxlength="14" value="Путник"
+          placeholder="Имя героя..."
+          class="bg-zinc-900 border border-zinc-600 rounded-lg px-4 py-2 text-center text-sm text-white focus:outline-none focus:border-amber-400 w-56" />
+      </div>
+
+      <div class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 gap-3">
+        <button data-class="warrior" class="class-card p-3 rounded-xl bg-zinc-900/90 border-2 border-zinc-700 hover:border-amber-400 transition flex flex-col items-center gap-1.5">
+          <div class="text-3xl">⚔️</div>
+          <div class="font-bold text-sm text-amber-200">Воин</div>
+          <div class="text-[11px] text-zinc-400 leading-tight">Высокий HP и броня. Ближний бой.</div>
+        </button>
+        <button data-class="mage" class="class-card p-3 rounded-xl bg-zinc-900/90 border-2 border-zinc-700 hover:border-purple-400 transition flex flex-col items-center gap-1.5">
+          <div class="text-3xl">🔮</div>
+          <div class="font-bold text-sm text-purple-300">Маг</div>
+          <div class="text-[11px] text-zinc-400 leading-tight">Сильная магия средней дистанции.</div>
+        </button>
+        <button data-class="rogue" class="class-card p-3 rounded-xl bg-zinc-900/90 border-2 border-zinc-700 hover:border-emerald-400 transition flex flex-col items-center gap-1.5">
+          <div class="text-3xl">🗡️</div>
+          <div class="font-bold text-sm text-emerald-300">Тень</div>
+          <div class="text-[11px] text-zinc-400 leading-tight">Высокая скорость и крит. Рывок.</div>
+        </button>
+        <button data-class="paladin" class="class-card p-3 rounded-xl bg-zinc-900/90 border-2 border-zinc-700 hover:border-yellow-400 transition flex flex-col items-center gap-1.5">
+          <div class="text-3xl">🛡️</div>
+          <div class="font-bold text-sm text-yellow-200">Паладин</div>
+          <div class="text-[11px] text-zinc-400 leading-tight">Светлый танк с исцелением.</div>
+        </button>
+        <button data-class="necromancer" class="class-card p-3 rounded-xl bg-zinc-900/90 border-2 border-zinc-700 hover:border-teal-400 transition flex flex-col items-center gap-1.5 col-span-2 sm:col-span-1">
+          <div class="text-3xl">💀</div>
+          <div class="font-bold text-sm text-teal-300">Некромант</div>
+          <div class="text-[11px] text-zinc-400 leading-tight">Тёмная магия и вампиризм.</div>
+        </button>
+      </div>
+      <p class="text-[11px] text-zinc-500 mt-5">WASD — движение • ЛКМ/Space — атака • 1/2/3 — навыки • Q/R — зелья • E — NPC/портал • I — инвентарь</p>
+      <p class="text-xs font-bold text-amber-300 mt-2">💡 Совет: для атаки лучше зажимать ЛКМ или Space — так удобнее наносить удары подряд!</p>
+    </div>
+  </div>
+
+  <!-- Модалка Инвентаря -->
+  <div id="invModal" class="hidden fixed inset-0 bg-black/70 flex items-center justify-center p-4 z-40">
+    <div class="hud-panel rounded-2xl p-5 w-full max-w-lg border-amber-500/40">
+      <div class="flex items-center justify-between mb-3">
+        <h2 class="font-pixel text-xs text-amber-300">🎒 ИНВЕНТАРЬ И ЭКИПИРОВКА</h2>
+        <button onclick="toggleInv()" class="text-zinc-400 hover:text-white text-lg leading-none">&times;</button>
+      </div>
+      <div class="grid grid-cols-4 gap-2 mb-4" id="equipGrid"></div>
+      <div class="text-[11px] text-zinc-400 mb-2">Рюкзак (кликните для надевания):</div>
+      <div class="grid grid-cols-4 sm:grid-cols-8 gap-2" id="bagGrid"></div>
+      <div id="itemTooltip" class="mt-3 p-2.5 rounded-lg bg-zinc-950/90 border border-zinc-700 text-xs text-zinc-300 min-h-[48px]">
+        Наведите или нажмите на предмет, чтобы увидеть характеристики.
+      </div>
+    </div>
+  </div>
+
+  <!-- Модалка Торговца -->
+  <div id="shopModal" class="hidden fixed inset-0 bg-black/70 flex items-center justify-center p-4 z-40">
+    <div class="hud-panel rounded-2xl p-5 w-full max-w-sm border-amber-500/40">
+      <div class="flex items-center justify-between mb-3">
+        <h2 class="font-pixel text-xs text-amber-300">🛒 ТОРГОВЕЦ БРАМ</h2>
+        <button onclick="closeModals()" class="text-zinc-400 hover:text-white text-lg leading-none">&times;</button>
+      </div>
+      <div class="space-y-2 text-xs">
+        <button onclick="buyItem('hpPot')" class="w-full p-2.5 rounded-xl bg-zinc-900 border border-zinc-700 hover:border-rose-400 flex justify-between items-center">
+          <span>🧪 Зелье здоровья (+HP)</span>
+          <span class="text-amber-400 font-bold">25 🪙</span>
+        </button>
+        <button onclick="buyItem('mpPot')" class="w-full p-2.5 rounded-xl bg-zinc-900 border border-zinc-700 hover:border-sky-400 flex justify-between items-center">
+          <span>💧 Зелье маны (+MP)</span>
+          <span class="text-amber-400 font-bold">20 🪙</span>
+        </button>
+        <button onclick="buyItem('upgrade')" class="w-full p-2.5 rounded-xl bg-zinc-900 border border-zinc-700 hover:border-amber-400 flex justify-between items-center">
+          <span>⚔️ Заточить оружие (+4 Атк)</span>
+          <span class="text-amber-400 font-bold">80 🪙</span>
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Модалка Алхимика Миры (Выбор баффа за золото) -->
+  <div id="alchemistModal" class="hidden fixed inset-0 bg-black/70 flex items-center justify-center p-4 z-40">
+    <div class="hud-panel rounded-2xl p-5 w-full max-w-sm border-emerald-500/40">
+      <div class="flex items-center justify-between mb-2">
+        <h2 class="font-pixel text-xs text-emerald-300">⚗️ АЛХИМИК МИРА</h2>
+        <button onclick="closeModals()" class="text-zinc-400 hover:text-white text-lg leading-none">&times;</button>
+      </div>
+      <p class="text-[11px] text-zinc-400 mb-3">Выберите эликсир на 2 минуты (за золото):</p>
+      <div class="space-y-2 text-xs">
+        <button onclick="buyBuff('power')" class="w-full p-2.5 rounded-xl bg-zinc-900 border border-zinc-700 hover:border-rose-400 flex justify-between items-center">
+          <span>🔥 Эликсир Ярости (+6 Атк)</span>
+          <span class="text-amber-400 font-bold">40 🪙</span>
+        </button>
+        <button onclick="buyBuff('vitality')" class="w-full p-2.5 rounded-xl bg-zinc-900 border border-zinc-700 hover:border-emerald-400 flex justify-between items-center">
+          <span>💚 Эликсир Титана (+40 Max HP)</span>
+          <span class="text-amber-400 font-bold">45 🪙</span>
+        </button>
+        <button onclick="buyBuff('haste')" class="w-full p-2.5 rounded-xl bg-zinc-900 border border-zinc-700 hover:border-sky-400 flex justify-between items-center">
+          <span>⚡ Эликсир Ветра (+10% Крит, +25 Скор)</span>
+          <span class="text-amber-400 font-bold">50 🪙</span>
+        </button>
+        <button onclick="closeModals()" class="w-full p-2 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-zinc-300 text-center">
+          Не нужно
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Модалка Зачарователя Тарна -->
+  <div id="enchanterModal" class="hidden fixed inset-0 bg-black/70 flex items-center justify-center p-4 z-40">
+    <div class="hud-panel rounded-2xl p-5 w-full max-w-sm border-purple-500/40">
+      <div class="flex items-center justify-between mb-2">
+        <h2 class="font-pixel text-xs text-purple-300">✨ ЗАЧАРОВАТЕЛЬ ТАРН</h2>
+        <button onclick="closeModals()" class="text-zinc-400 hover:text-white text-lg leading-none">&times;</button>
+      </div>
+      <p class="text-[11px] text-zinc-400 mb-3">Наложите вечные чары на вашего героя:</p>
+      <div class="space-y-2 text-xs">
+        <button onclick="buyEnchant('atk')" class="w-full p-2.5 rounded-xl bg-zinc-900 border border-zinc-700 hover:border-purple-400 flex justify-between items-center">
+          <span>🗡️ Руна Силы (+5 Атк навсегда)</span>
+          <span class="text-amber-400 font-bold">110 🪙</span>
+        </button>
+        <button onclick="buyEnchant('def')" class="w-full p-2.5 rounded-xl bg-zinc-900 border border-zinc-700 hover:border-sky-400 flex justify-between items-center">
+          <span>🛡️ Руна Камня (+2 Защ навсегда)</span>
+          <span class="text-amber-400 font-bold">95 🪙</span>
+        </button>
+        <button onclick="closeModals()" class="w-full p-2 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-zinc-300 text-center">
+          Уйти
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Модалка смерти -->
+  <div id="deathModal" class="hidden fixed inset-0 bg-black/80 flex items-center justify-center p-4 z-50">
+    <div class="hud-panel rounded-2xl p-6 text-center max-w-sm w-full border-rose-500/60">
+      <div class="font-pixel text-lg text-rose-500 mb-2">ВЫ ПАЛИ</div>
+      <p class="text-xs text-zinc-400 mb-4">Вы потеряли немного золота и возродитесь в Деревне Пепла.</p>
+      <button onclick="respawnPlayer()" class="px-6 py-2.5 rounded-xl bg-rose-600 hover:bg-rose-500 font-bold text-sm">
+        Возродиться
+      </button>
+    </div>
+  </div>
+
+  <script>
+    // =========================================================================
+    //  ПЕПЕЛЬНЫЙ КРАЙ — 2D Пиксель-арт Мини ММО РПГ
+    // =========================================================================
+    const canvas = document.getElementById('gameCanvas');
+    const ctx = canvas.getContext('2d');
+    const miniCanvas = document.getElementById('miniCanvas');
+    const miniCtx = miniCanvas.getContext('2d');
+
+    function resize() {
+      canvas.width = window.innerWidth;
+      canvas.height = window.innerHeight;
+    }
+    window.addEventListener('resize', resize);
+    resize();
+
+    // Простой процедурный 8-битный звук (Web Audio API)
+    const AudioCtx = window.AudioContext || window.webkitAudioContext;
+    let actx = null;
+    function beep(freq, dur = 0.08, type = 'square', vol = 0.05) {
+      try {
+        if (!actx) actx = new AudioCtx();
+        const o = actx.createOscillator();
+        const g = actx.createGain();
+        o.type = type; o.frequency.value = freq;
+        g.gain.setValueAtTime(vol, actx.currentTime);
+        g.gain.exponentialRampToValueAtTime(0.001, actx.currentTime + dur);
+        o.connect(g); g.connect(actx.destination);
+        o.start(); o.stop(actx.currentTime + dur);
+      } catch {}
+    }
+    const audio = {
+      hit: () => beep(160, 0.06, 'sawtooth', 0.05),
+      crit: () => { beep(420, 0.09, 'square', 0.07); setTimeout(() => beep(640, 0.1, 'square', 0.06), 40); },
+      fireball: () => beep(260, 0.1, 'triangle', 0.05),
+      potion: () => { beep(500, 0.08, 'sine', 0.05); setTimeout(() => beep(720, 0.12, 'sine', 0.05), 70); },
+      loot: () => beep(880, 0.09, 'sine', 0.04),
+      lvl: () => { beep(440, 0.1, 'square', 0.06); setTimeout(() => beep(554, 0.1, 'square', 0.06), 90); setTimeout(() => beep(659, 0.18, 'square', 0.06), 180); },
+      bossRoar: () => { beep(95, 0.35, 'sawtooth', 0.09); setTimeout(() => beep(68, 0.4, 'sawtooth', 0.08), 160); }
+    };
+
+    // Константы мира (112 x 112 тайлов)
+    const TILE = 32;
+    const MAP_W = 224;
+    const MAP_H = 224;
+    const WORLD_W = MAP_W * TILE;
+    const WORLD_H = MAP_H * TILE;
+
+    const VILLAGE_X = 112 * TILE;
+    const VILLAGE_Y = 112 * TILE;
+    const BOSS_X = 112 * TILE;
+    const BOSS_Y = 24 * TILE;
+    const FOREST_BOSS_X = 24 * TILE;
+    const FOREST_BOSS_Y = 112 * TILE;
+    const RUINS_BOSS_X = 200 * TILE;
+    const RUINS_BOSS_Y = 112 * TILE;
+    const SWAMP_BOSS_X = 112 * TILE;
+    const SWAMP_BOSS_Y = 200 * TILE;
+    const FROST_BOSS_X = 30 * TILE;
+    const FROST_BOSS_Y = 30 * TILE;
+    const VOID_BOSS_X = 194 * TILE;
+    const VOID_BOSS_Y = 194 * TILE;
+    const TELEPORTS = [
+      {x:VILLAGE_X+150,y:VILLAGE_Y, name:'Центральный портал', color:'#a78bfa', icon:'✦'},
+      {x:BOSS_X,y:BOSS_Y+220,name:'Портал Пепельной арены',color:'#fb923c',icon:'🔥'},
+      {x:FOREST_BOSS_X+220,y:FOREST_BOSS_Y,name:'Портал Леса',color:'#4ade80',icon:'🌿'},
+      {x:RUINS_BOSS_X-220,y:RUINS_BOSS_Y,name:'Портал Руин',color:'#38bdf8',icon:'❄️'},
+      {x:SWAMP_BOSS_X,y:SWAMP_BOSS_Y-220,name:'Портал Топей',color:'#a3e635',icon:'☠️'},
+      {x:FROST_BOSS_X+210,y:FROST_BOSS_Y+120,name:'Портал Ледяных Пиков',color:'#7dd3fc',icon:'❄️'},
+      {x:VOID_BOSS_X-200,y:VOID_BOSS_Y-120,name:'Портал Бездны',color:'#c084fc',icon:'🌀'}
+    ];
+
+    // 5 Классов (дальность стрельбы дальников сбалансирована!)
+    const CLASSES = {
+      warrior: {
+        name: 'Воин', icon: '⚔️', color: '#f59e0b', cloak: '#991b1b',
+        hp: 210, mp: 80, atk: 24, def: 6, speed: 158, range: 62, crit: 0.12,
+        attackType: 'melee',
+        icons: ['💥', '🛡️', '🌀'], cds: [3.5, 9.0, 6.0], costs: [15, 18, 22]
+      },
+      mage: {
+        name: 'Маг', icon: '🔮', color: '#c084fc', cloak: '#6d28d9',
+        hp: 120, mp: 145, atk: 26, def: 2, speed: 154, range: 190, crit: 0.16,
+        attackType: 'ranged',
+        icons: ['🔥', '❄️', '💠'], cds: [4.2, 8.0, 7.5], costs: [22, 24, 34]
+      },
+      rogue: {
+        name: 'Тень', icon: '🗡️', color: '#34d399', cloak: '#065f46',
+        hp: 150, mp: 100, atk: 27, def: 3, speed: 186, range: 56, crit: 0.28,
+        attackType: 'melee',
+        icons: ['⚡', '🗡️', '💨'], cds: [3.0, 5.5, 4.5], costs: [14, 18, 16]
+      },
+      paladin: {
+        name: 'Паладин', icon: '🛡️', color: '#fde047', cloak: '#1e3a8a',
+        hp: 230, mp: 110, atk: 21, def: 7, speed: 152, range: 62, crit: 0.12,
+        attackType: 'melee',
+        icons: ['🔨', '✨', '☀️'], cds: [4.0, 10.0, 7.0], costs: [18, 28, 25]
+      },
+      necromancer: {
+        name: 'Некромант', icon: '💀', color: '#34d399', cloak: '#065f46',
+        hp: 135, mp: 160, atk: 27, def: 3, speed: 156, range: 195, crit: 0.18,
+        attackType: 'ranged',
+        icons: ['💀', '🩸', '🛡️'], cds: [3.5, 8.0, 6.5], costs: [22, 26, 32]
+      }
+    };
+
+    const isBoss = e => typeof e.type === 'string' && e.type.startsWith('boss');
+    const isSafe = (x, y) => Math.hypot(x - VILLAGE_X, y - VILLAGE_Y) < 9.5 * TILE;
+
+    // Состояние игры
+    let gameStarted = false;
+    let map = [];
+    let player = null;
+    let enemies = [];
+    let bots = [];
+    let npcs = [];
+    let chests = [];
+    let drops = [];
+    let projectiles = [];
+    let particles = [];
+    let floats = [];
+    let telegraphs = [];
+    let ash = [];
+    let keys = {};
+    let mouse = { x: 0, y: 0, down: false };
+    let camera = { x: 0, y: 0 };
+    let shake = 0;
+    let hitStop = 0;
+    let dayTime = 0;
+    let bossRespawnTimer = 0;
+    let autoFight = false;
+    let currentZone = '';
+
+    // Квесты у Старосты Орвина (длиннее и разнообразнее)
+    const QUESTS = [
+      { id: 0, title: 'Очистка окрестностей', desc: 'Убейте 8 любых монстров', target: 8, type: 'kill', rewardGold: 80, rewardXp: 90 },
+      { id: 1, title: 'Потерянные припасы', desc: 'Откройте 3 сундука в пустошах', target: 3, type: 'chest', rewardGold: 110, rewardXp: 120 },
+      { id: 2, title: 'Страж Проклятого Леса', desc: 'Победите Древнего Энта (Запад)', target: 1, type: 'boss_forest', rewardGold: 220, rewardXp: 240 },
+      { id: 3, title: 'Владыка Руин', desc: 'Победите Короля-Лича (Восток)', target: 1, type: 'boss_ruins', rewardGold: 260, rewardXp: 280 },
+      { id: 4, title: 'Повелитель Пепла', desc: 'Сразите Повелителя Пепла (Север)', target: 1, type: 'boss', rewardGold: 450, rewardXp: 500 }
+    ];
+    let questIdx = 0;
+    let questActive = false;
+    let questProgress = 0;
+
+    // Генерация карты
+    function generateMap() {
+      map = Array.from({ length: MAP_H }, () => Array(MAP_W).fill(0));
+      for (let y = 0; y < MAP_H; y++) {
+        for (let x = 0; x < MAP_W; x++) {
+          // Стены по краям
+          if (x <= 1 || y <= 1 || x >= MAP_W - 2 || y >= MAP_H - 2) {
+            map[y][x] = 1; continue;
+          }
+          const dVill = Math.hypot(x - 112, y - 112);
+          if (dVill < 10) { map[y][x] = 2; continue; } // Деревня
+          // Дороги
+          if (Math.abs(x - 112) <= 1 || Math.abs(y - 112) <= 1) { map[y][x] = 2; continue; }
+          // Лес (Запад)
+          if (x < 78 && Math.random() < 0.10 && Math.hypot(x - 24, y - 112) > 8) map[y][x] = 3;
+          else if (x > 146 && Math.random() < 0.09 && Math.hypot(x - 200, y - 112) > 8) map[y][x] = 4;
+          else if (y < 76 && Math.random() < 0.07 && Math.hypot(x - 112, y - 24) > 9) map[y][x] = 1;
+          else if (y > 146 && Math.random() < 0.09 && Math.hypot(x - 112, y - 200) > 9) map[y][x] = 5;
+        }
+      }
+      // Пепельные частицы
+      ash = Array.from({ length: 65 }, () => ({
+        x: Math.random() * 2000, y: Math.random() * 1200,
+        vx: -14 - Math.random() * 20, vy: 10 + Math.random() * 18,
+        s: 1.5 + Math.random() * 2
+      }));
+    }
+
+    function isSolid(x, y) {
+      const tx = Math.floor(x / TILE), ty = Math.floor(y / TILE);
+      if (tx < 0 || ty < 0 || tx >= MAP_W || ty >= MAP_H) return true;
+      const t = map[ty][tx];
+      return t === 1 || t === 3 || t === 4;
+    }
+
+    function setupWorldEntities() {
+      npcs = [
+        { x: VILLAGE_X, y: VILLAGE_Y - 58, name: 'Староста Орвин', color: '#fbbf24', role: 'quest' },
+        { x: VILLAGE_X - 110, y: VILLAGE_Y + 30, name: 'Торговец Брам', color: '#f59e0b', role: 'shop' },
+        { x: VILLAGE_X + 110, y: VILLAGE_Y + 30, name: 'Целительница Лия', color: '#f472b6', role: 'healer' },
+        { x: VILLAGE_X - 110, y: VILLAGE_Y - 90, name: 'Алхимик Мира', color: '#34d399', role: 'alchemist' },
+        { x: VILLAGE_X + 110, y: VILLAGE_Y - 90, name: 'Зачарователь Тарн', color: '#c084fc', role: 'enchanter' },
+        { x: FOREST_BOSS_X + 250, y: FOREST_BOSS_Y + 40, name: 'Следопыт Эйра', color: '#4ade80', role: 'quest' },
+        { x: RUINS_BOSS_X - 250, y: RUINS_BOSS_Y + 40, name: 'Архивариус Нокс', color: '#38bdf8', role: 'enchanter' },
+        { x: SWAMP_BOSS_X + 60, y: SWAMP_BOSS_Y - 260, name: 'Травница Вель', color: '#a3e635', role: 'healer' },
+        { x: FROST_BOSS_X + 250, y: FROST_BOSS_Y + 150, name: 'Кузнец Бьёрн', color: '#7dd3fc', role: 'shop' },
+        { x: VOID_BOSS_X - 250, y: VOID_BOSS_Y - 150, name: 'Странник Разлома', color: '#c084fc', role: 'alchemist' }
+      ];
+
+      chests = [];
+      for (let i = 0; i < 16; i++) {
+        let cx, cy;
+        do {
+          cx = (8 + Math.random() * (MAP_W - 16)) * TILE;
+          cy = (8 + Math.random() * (MAP_H - 16)) * TILE;
+        } while (isSolid(cx, cy) || isSafe(cx, cy));
+        chests.push({ x: cx, y: cy, opened: false });
+      }
+
+      enemies = [];
+      // Обычные враги
+      for (let i = 0; i < 190; i++) {
+        let ex, ey;
+        do {
+          ex = (8 + Math.random() * (MAP_W - 16)) * TILE;
+          ey = (8 + Math.random() * (MAP_H - 16)) * TILE;
+        } while (isSolid(ex, ey) || isSafe(ex, ey));
+        const tx = ex / TILE, ty = ey / TILE;
+        const type = ty > 146 ? 'bogling' : tx < 78 ? (ty < 76 ? 'frostling' : 'goblin') : tx > 146 ? (ty > 146 ? 'voidling' : 'skeleton') : 'slime';
+        spawnEnemy(type, ex, ey);
+      }
+
+      // 3 полноценных босса (у каждого своя локация и 2 фазы!)
+      spawnEnemy('boss', BOSS_X, BOSS_Y);
+      spawnEnemy('boss_forest', FOREST_BOSS_X, FOREST_BOSS_Y);
+      spawnEnemy('boss_ruins', RUINS_BOSS_X, RUINS_BOSS_Y);
+      spawnEnemy('boss_swamp', SWAMP_BOSS_X, SWAMP_BOSS_Y);
+      spawnEnemy('boss_frost', FROST_BOSS_X, FROST_BOSS_Y);
+      spawnEnemy('boss_void', VOID_BOSS_X, VOID_BOSS_Y);
+
+      spawnBots();
+    }
+
+    function spawnEnemy(type, x, y) {
+      if (type === 'boss') {
+        enemies.push({ type, x, y, hp: 1400, maxHp: 1400, atk: 34, speed: 92, radius: 24, atkCd: 0, aoeCd: 3.5, minionCd: 10, phase: 1, knockX: 0, knockY: 0, xp: 450, gold: 220, name: 'Повелитель Пепла' });
+      } else if (type === 'boss_forest') {
+        enemies.push({ type, x, y, hp: 1150, maxHp: 1150, atk: 28, speed: 84, radius: 24, atkCd: 0, aoeCd: 3.8, minionCd: 11, phase: 1, knockX: 0, knockY: 0, xp: 340, gold: 160, name: 'Древний Энт' });
+      } else if (type === 'boss_ruins') {
+        enemies.push({ type, x, y, hp: 1250, maxHp: 1250, atk: 31, speed: 90, radius: 22, atkCd: 0, aoeCd: 3.6, minionCd: 10, phase: 1, knockX: 0, knockY: 0, xp: 380, gold: 185, name: 'Король-Лич' });
+      } else if (type === 'boss_swamp' || type === 'boss_frost' || type === 'boss_void') {
+        const data = type === 'boss_swamp' ? [1900,38,78,28, 'Матриарх Топей'] : type === 'boss_frost' ? [1750,36,96,26,'Ледяной Колосс'] : [2200,44,110,30,'Пожиратель Бездны'];
+        enemies.push({type,x,y,hp:data[0],maxHp:data[0],atk:data[1],speed:data[2],radius:data[3],atkCd:0,aoeCd:3.1,minionCd:9,phase:1,knockX:0,knockY:0,xp:620,gold:360,name:data[4]});
+      } else if (type === 'frostling' || type === 'bogling' || type === 'voidling') {
+        const d = type === 'frostling' ? [130,17,92,34,18] : type === 'bogling' ? [145,19,78,38,20] : [165,22,105,42,24];
+        enemies.push({type,x,y,hp:d[0],maxHp:d[0],atk:d[1],speed:d[2],radius:13,atkCd:0,knockX:0,knockY:0,xp:d[3],gold:d[4]});
+      } else if (type === 'skeleton') {
+        enemies.push({ type, x, y, hp: 105, maxHp: 105, atk: 15, speed: 86, radius: 13, atkCd: 0, ranged: true, knockX: 0, knockY: 0, xp: 30, gold: 14 });
+      } else if (type === 'goblin') {
+        enemies.push({ type, x, y, hp: 85, maxHp: 85, atk: 13, speed: 112, radius: 12, atkCd: 0, knockX: 0, knockY: 0, xp: 24, gold: 12 });
+      } else {
+        enemies.push({ type, x, y, hp: 70, maxHp: 70, atk: 10, speed: 74, radius: 12, atkCd: 0, knockX: 0, knockY: 0, xp: 18, gold: 9 });
+      }
+    }
+
+    function spawnBots() {
+      const names = ['DarkKnight', 'Shadow_99', 'MageX', 'Voin', 'Kira_Pro', 'AshWalker'];
+      bots = names.map((name, i) => ({
+        name,
+        x: VILLAGE_X + (Math.random() - 0.5) * 260,
+        y: VILLAGE_Y + (Math.random() - 0.5) * 260,
+        tx: VILLAGE_X, ty: VILLAGE_Y,
+        color: ['#60a5fa', '#34d399', '#c084fc', '#fb923c', '#f472b6', '#facc15'][i % 6],
+        atkCd: 0, moveTimer: 0
+      }));
+    }
+
+    // Старт игры
+    document.querySelectorAll('.class-card').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const key = btn.dataset.class;
+        const c = CLASSES[key];
+        const raceKey = document.getElementById('raceSelect').value;
+        const raceMods = { human:{hp:1,atk:1,def:1,speed:1,mp:1}, elf:{hp:.92,atk:1.04,def:.92,speed:1.13,mp:1.12}, orc:{hp:1.22,atk:1.12,def:1.02,speed:.91,mp:.82}, dwarf:{hp:1.12,atk:1.02,def:1.24,speed:.88,mp:.95}, demon:{hp:.96,atk:1.14,def:.92,speed:1.04,mp:1.08}, spirit:{hp:.88,atk:1.02,def:.88,speed:1.16,mp:1.25} };
+        const rm = raceMods[raceKey];
+        const heroName = (document.getElementById('heroNameInput').value || 'Путник').trim();
+        player = {
+          name: heroName, classKey: key, className: c.name, raceKey, raceName: ({human:'Человек',elf:'Эльф',orc:'Орк',dwarf:'Дворф',demon:'Демон',spirit:'Дух'})[raceKey], icon: c.icon,
+          color: c.color, cloak: c.cloak,
+          x: VILLAGE_X, y: VILLAGE_Y + 40, radius: 13,
+          hp: Math.round(c.hp*rm.hp), maxHp: Math.round(c.hp*rm.hp), mp: Math.round(c.mp*rm.mp), maxMp: Math.round(c.mp*rm.mp),
+          atk: Math.round(c.atk*rm.atk), def: Math.round(c.def*rm.def), speed: Math.round(c.speed*rm.speed), range: c.range, crit: c.crit,
+          attackType: c.attackType,
+          lvl: 1, xp: 0, xpNeed: 100, gold: 60,
+          hpPots: 3, mpPots: 3,
+          facingX: 0, facingY: 1,
+          dashTimer: 0, dashCd: 0, dashX: 0, dashY: 1,
+          atkCd: 0, skillCds: [0, 0, 0],
+          buff: null, buffTimer: 0,
+          equip: { weapon: null, armor: null, ring: null, amulet: null },
+          bag: [],
+          dead: false
+        };
+        document.getElementById('skIcon0').textContent = c.icons[0];
+        document.getElementById('skIcon1').textContent = c.icons[1];
+        document.getElementById('skIcon2').textContent = c.icons[2];
+        document.getElementById('classOverlay').classList.add('hidden');
+        document.getElementById('playerHud').classList.remove('hidden');
+        document.getElementById('rightHud').classList.remove('hidden');
+        document.getElementById('skillBar').classList.remove('hidden');
+        document.getElementById('bottomLeftHud').classList.remove('hidden');
+        generateMap();
+        setupWorldEntities();
+        updateQuestUI();
+        gameStarted = true;
+      });
+    });
+
+    // Вспомогательные функции
+    function addFloat(x, y, text, color = '#fff', size = 14) {
+      floats.push({ x, y, text, color, size, life: 0.9, vy: -34 });
+    }
+    function burst(x, y, color, count = 12, spd = 120) {
+      for (let i = 0; i < count; i++) {
+        const a = Math.random() * Math.PI * 2;
+        const s = Math.random() * spd;
+        particles.push({ x, y, vx: Math.cos(a) * s, vy: Math.sin(a) * s, color, life: 0.35 + Math.random() * 0.25, size: 2 + Math.random() * 3 });
+      }
+    }
+
+    function getTotalStats() {
+      let atk = player.atk, def = player.def, maxHp = player.maxHp, crit = player.crit, spd = player.speed;
+      Object.values(player.equip).forEach(it => {
+        if (!it) return;
+        atk += it.atk || 0; def += it.def || 0; maxHp += it.hp || 0;
+      });
+      if (player.buff === 'power') atk += 6;
+      if (player.buff === 'vitality') maxHp += 40;
+      if (player.buff === 'haste') { crit += 0.1; spd += 25; }
+      return { atk, def, maxHp, crit, spd };
+    }
+
+    function dropLoot(x, y, forcedRare = false) {
+      const rarities = forcedRare ? ['rare', 'epic', 'legendary'] : ['common', 'common', 'rare', 'epic'];
+      const r = rarities[Math.floor(Math.random() * rarities.length)];
+      const mult = r === 'legendary' ? 2.4 : r === 'epic' ? 1.8 : r === 'rare' ? 1.35 : 1;
+      const slots = ['weapon', 'armor', 'ring', 'amulet'];
+      const slot = slots[Math.floor(Math.random() * slots.length)];
+      const names = { weapon: 'Клинок', armor: 'Кираса', ring: 'Кольцо', amulet: 'Амулет' };
+      const item = {
+        name: `${names[slot]} ${r === 'legendary' ? 'Пепла' : r === 'epic' ? 'Тьмы' : r === 'rare' ? 'Света' : ''}`.trim(),
+        slot, rarity: r,
+        atk: slot === 'weapon' || slot === 'ring' ? Math.round(6 * mult) : 0,
+        def: slot === 'armor' ? Math.round(2 * mult) : 0,
+        hp: slot === 'amulet' || slot === 'armor' ? Math.round(22 * mult) : 0
+      };
+      drops.push({ x, y, item, color: r === 'legendary' ? '#fbbf24' : r === 'epic' ? '#c084fc' : r === 'rare' ? '#38bdf8' : '#e5e7eb' });
+    }
+
+    function damageEnemy(enemy, rawDmg, kx = 0, ky = 0, isCrit = false) {
+      enemy.hp -= rawDmg;
+      const km = isBoss(enemy) ? 0.1 : 0.4; // Ослабленное откидывание
+      enemy.knockX += kx * 40 * km;
+      enemy.knockY += ky * 40 * km;
+      addFloat(enemy.x, enemy.y - enemy.radius - 6, `${Math.round(rawDmg)}${isCrit ? '!' : ''}`, isCrit ? '#fde047' : '#fff', isCrit ? 18 : 13);
+      burst(enemy.x, enemy.y, isCrit ? '#fde047' : '#ef4444', isCrit ? 14 : 6, 90);
+      if (isCrit) audio.crit(); else audio.hit();
+
+      if (isBoss(enemy) && enemy.phase === 1 && enemy.hp > 0 && enemy.hp < enemy.maxHp * 0.5) {
+        enemy.phase = 2;
+        enemy.speed *= 1.3;
+        audio.bossRoar();
+        shake = 14;
+        burst(enemy.x, enemy.y, enemy.type === 'boss_forest' ? '#4ade80' : enemy.type === 'boss_ruins' ? '#38bdf8' : '#fb923c', 42, 200);
+        addFloat(enemy.x, enemy.y - 36, 'ФАЗА II!', '#fde047', 22);
+      }
+
+      if (enemy.hp <= 0) {
+        enemies = enemies.filter(e => e !== enemy);
+        player.gold += enemy.gold;
+        player.xp += enemy.xp;
+        burst(enemy.x, enemy.y, '#fbbf24', isBoss(enemy) ? 45 : 14, isBoss(enemy) ? 210 : 120);
+        if (isBoss(enemy)) {
+          dropLoot(enemy.x, enemy.y, true);
+          if (enemy.type === 'boss') bossRespawnTimer = 60;
+          advanceQuest(enemy.type);
+        } else {
+          if (Math.random() < 0.22) dropLoot(enemy.x, enemy.y, false);
+          advanceQuest('kill');
+        }
+        checkLevelUp();
+      }
+    }
+
+    function damagePlayer(dmg) {
+      if (player.dead || isSafe(player.x, player.y)) return;
+      const st = getTotalStats();
+      const final = Math.max(2, Math.round(dmg - st.def));
+      player.hp -= final;
+      addFloat(player.x, player.y - 22, `-${final}`, '#fb7185', 14);
+      shake = 5;
+      if (player.hp <= 0) {
+        player.hp = 0;
+        player.dead = true;
+        player.gold = Math.max(0, Math.floor(player.gold * 0.85));
+        document.getElementById('deathModal').classList.remove('hidden');
+      }
+    }
+
+    function checkLevelUp() {
+      while (player.xp >= player.xpNeed) {
+        player.xp -= player.xpNeed;
+        player.lvl++;
+        player.xpNeed = Math.round(player.xpNeed * 1.35);
+        player.maxHp += 22; player.maxMp += 12; player.atk += 4; player.def += 1;
+        player.hp = getTotalStats().maxHp; player.mp = player.maxMp;
+        audio.lvl();
+        addFloat(player.x, player.y - 34, `УРОВЕНЬ ${player.lvl}!`, '#fde047', 20);
+        burst(player.x, player.y, '#fde047', 28, 160);
+      }
+    }
+
+    function respawnPlayer() {
+      player.dead = false;
+      player.x = VILLAGE_X; player.y = VILLAGE_Y + 40;
+      player.hp = getTotalStats().maxHp; player.mp = player.maxMp;
+      document.getElementById('deathModal').classList.add('hidden');
+    }
+
+    // Атака и навыки
+    function playerAttack() {
+      if (!player || player.dead || player.atkCd > 0) return;
+      const st = getTotalStats();
+      const isCrit = Math.random() < st.crit;
+      const dmg = st.atk * (isCrit ? 1.85 : 1);
+      player.atkCd = player.classKey === 'rogue' ? 0.28 : 0.42;
+
+      if (player.attackType === 'ranged') {
+        audio.fireball();
+        projectiles.push({
+          x: player.x + player.facingX * 14, y: player.y + player.facingY * 14,
+          vx: player.facingX * 360, vy: player.facingY * 360,
+          color: player.classKey === 'necromancer' ? '#34d399' : '#fb923c',
+          radius: 6, dmg, life: 0.52, fromPlayer: true, isCrit
+        });
+      } else {
+        audio.hit();
+        burst(player.x + player.facingX * 26, player.y + player.facingY * 26, player.color, 6, 70);
+        enemies.slice().forEach(e => {
+          const d = Math.hypot(e.x - (player.x + player.facingX * 26), e.y - (player.y + player.facingY * 26));
+          if (d < player.range + e.radius) {
+            damageEnemy(e, dmg, player.facingX, player.facingY, isCrit);
+          }
+        });
+      }
+    }
+
+    function castSkill(idx) {
+      if (!player || player.dead) return;
+      const c = CLASSES[player.classKey];
+      if (player.skillCds[idx] > 0 || player.mp < c.costs[idx]) return;
+      player.mp -= c.costs[idx];
+      player.skillCds[idx] = c.cds[idx];
+      const st = getTotalStats();
+
+      if (idx === 0) {
+        audio.fireball();
+        if (player.attackType === 'ranged') {
+          for (let a = -0.25; a <= 0.26; a += 0.25) {
+            const ang = Math.atan2(player.facingY, player.facingX) + a;
+            projectiles.push({ x: player.x, y: player.y, vx: Math.cos(ang) * 350, vy: Math.sin(ang) * 350, color: player.color, radius: 7, dmg: st.atk * 1.4, life: 0.55, fromPlayer: true, isCrit: true });
+          }
+        } else {
+          burst(player.x, player.y, player.color, 20, 150);
+          enemies.slice().forEach(e => { if (Math.hypot(e.x - player.x, e.y - player.y) < 110) damageEnemy(e, st.atk * 1.8, 0, 0, true); });
+        }
+      } else if (idx === 1) {
+        audio.potion();
+        const heal = Math.round(st.maxHp * 0.3);
+        player.hp = Math.min(st.maxHp, player.hp + heal);
+        addFloat(player.x, player.y - 26, `+${heal} HP`, '#4ade80', 16);
+        burst(player.x, player.y, '#4ade80', 18, 120);
+      } else if (idx === 2) {
+        const nx = player.x + player.facingX * 120, ny = player.y + player.facingY * 120;
+        if (!isSolid(nx, ny)) { player.x = nx; player.y = ny; }
+        burst(player.x, player.y, '#38bdf8', 22, 160);
+        enemies.slice().forEach(e => { if (Math.hypot(e.x - player.x, e.y - player.y) < 120) damageEnemy(e, st.atk * 2.1, 0, 0, true); });
+      }
+    }
+
+    function usePotion(type) {
+      if (!player || player.dead) return;
+      const st = getTotalStats();
+      if (type === 'hp' && player.hpPots > 0 && player.hp < st.maxHp) {
+        player.hpPots--; player.hp = Math.min(st.maxHp, player.hp + Math.round(st.maxHp * 0.55));
+        audio.potion(); addFloat(player.x, player.y - 24, '+HP', '#4ade80', 15);
+      } else if (type === 'mp' && player.mpPots > 0 && player.mp < player.maxMp) {
+        player.mpPots--; player.mp = Math.min(player.maxMp, player.mp + Math.round(player.maxMp * 0.65));
+        audio.potion(); addFloat(player.x, player.y - 24, '+MP', '#38bdf8', 15);
+      }
+    }
+
+    // Квесты и NPC
+    function advanceQuest(type) {
+      if (!questActive || questIdx >= QUESTS.length) return;
+      const q = QUESTS[questIdx];
+      if (q.type === type) {
+        questProgress = Math.min(q.target, questProgress + 1);
+        updateQuestUI();
+      }
+    }
+
+    function updateQuestUI() {
+      const titleEl = document.getElementById('questTitle');
+      const progEl = document.getElementById('questProgress');
+      if (questIdx >= QUESTS.length) {
+        titleEl.textContent = 'Все подвиги совершены!';
+        progEl.textContent = 'Вы легенда Пепельного Края.';
+        return;
+      }
+      const q = QUESTS[questIdx];
+      if (!questActive) {
+        titleEl.textContent = 'Поговорите со Старостой';
+        progEl.textContent = `Новое задание: ${q.title}`;
+      } else if (questProgress >= q.target) {
+        titleEl.textContent = q.title + ' ✓';
+        progEl.textContent = 'Вернитесь к Старосте Орвину!';
+      } else {
+        titleEl.textContent = q.title;
+        progEl.textContent = `${q.desc} (${questProgress}/${q.target})`;
+      }
+    }
+
+    function interactNPC() {
+      if (!player || player.dead) return;
+      const portal = TELEPORTS.find(t => Math.hypot(player.x-t.x, player.y-t.y)<66);
+      if (portal) { openTeleportMenu(); return; }
+      const npc = npcs.find(n => Math.hypot(player.x - n.x, player.y - n.y) < 70);
+      if (!npc) return;
+      if (npc.role === 'healer') {
+        player.hp = getTotalStats().maxHp; player.mp = player.maxMp;
+        audio.potion(); addFloat(player.x, player.y - 26, 'ПОЛНОЕ ИСЦЕЛЕНИЕ', '#f472b6', 15);
+      } else if (npc.role === 'shop') {
+        document.getElementById('shopModal').classList.remove('hidden');
+      } else if (npc.role === 'alchemist') {
+        document.getElementById('alchemistModal').classList.remove('hidden');
+      } else if (npc.role === 'enchanter') {
+        document.getElementById('enchanterModal').classList.remove('hidden');
+      } else if (npc.role === 'quest') {
+        if (questIdx >= QUESTS.length) {
+          addFloat(npc.x, npc.y - 30, 'Слава тебе, герой!', '#fde047', 14);
+        } else if (!questActive) {
+          questActive = true; questProgress = 0;
+          addFloat(npc.x, npc.y - 30, 'Квест принят!', '#fde047', 15);
+          updateQuestUI();
+        } else if (questProgress >= QUESTS[questIdx].target) {
+          const q = QUESTS[questIdx];
+          player.gold += q.rewardGold; player.xp += q.rewardXp;
+          questIdx++; questActive = false; questProgress = 0;
+          audio.lvl();
+          addFloat(player.x, player.y - 34, `+${q.rewardGold}🪙 +${q.rewardXp}XP`, '#fde047', 16);
+          checkLevelUp(); updateQuestUI();
+        } else {
+          addFloat(npc.x, npc.y - 30, 'Выполни задание!', '#fbbf24', 14);
+        }
+      }
+    }
+
+    window.openTeleportMenu = () => {
+      const wrap = document.getElementById('teleportDestinations');
+      wrap.innerHTML = '';
+      TELEPORTS.forEach((destination, index) => {
+        const button = document.createElement('button');
+        button.className = 'hud-panel rounded-xl p-3 text-left hover:border-violet-400 transition border border-zinc-700';
+        button.innerHTML = `<div class="text-lg">${destination.icon}</div><div class="font-bold text-sm text-zinc-100 mt-1">${destination.name}</div><div class="text-[10px] text-zinc-400 mt-1">Переместиться сюда</div>`;
+        button.addEventListener('click', () => window.teleportTo(index));
+        wrap.appendChild(button);
+      });
+      document.getElementById('teleportModal').classList.remove('hidden');
+    };
+    window.closeTeleportMenu = () => document.getElementById('teleportModal').classList.add('hidden');
+    window.teleportTo = (index) => {
+      const destination = TELEPORTS[index];
+      if (!destination || !player || player.dead) return;
+      player.x = destination.x; player.y = destination.y + 44;
+      player.hp = Math.min(getTotalStats().maxHp, player.hp + 45);
+      camera.x = player.x - canvas.width / 2; camera.y = player.y - canvas.height / 2;
+      window.closeTeleportMenu();
+      addFloat(player.x, player.y - 34, `ТЕЛЕПОРТ: ${destination.name}`, destination.color, 16);
+      burst(player.x, player.y, destination.color, 32, 180);
+    };
+
+    window.closeModals = () => {
+      document.getElementById('shopModal').classList.add('hidden');
+      document.getElementById('alchemistModal').classList.add('hidden');
+      document.getElementById('enchanterModal').classList.add('hidden');
+      document.getElementById('invModal').classList.add('hidden');
+      document.getElementById('teleportModal').classList.add('hidden');
+    };
+    window.buyItem = (t) => {
+      if (t === 'hpPot' && player.gold >= 25) { player.gold -= 25; player.hpPots++; audio.loot(); }
+      else if (t === 'mpPot' && player.gold >= 20) { player.gold -= 20; player.mpPots++; audio.loot(); }
+      else if (t === 'upgrade' && player.gold >= 80) { player.gold -= 80; player.atk += 4; audio.crit(); addFloat(player.x, player.y - 24, '+4 АТК!', '#fbbf24', 16); }
+    };
+    window.buyBuff = (type) => {
+      const cost = type === 'power' ? 40 : type === 'vitality' ? 45 : 50;
+      if (player.gold < cost) { addFloat(player.x, player.y - 24, 'Недостаточно золота!', '#fb7185', 14); return; }
+      player.gold -= cost;
+      player.buff = type; player.buffTimer = 120;
+      audio.potion(); closeModals();
+      addFloat(player.x, player.y - 26, 'Эликсир выпит!', '#34d399', 15);
+    };
+    window.buyEnchant = (type) => {
+      const cost = type === 'atk' ? 110 : 95;
+      if (player.gold < cost) { addFloat(player.x, player.y - 24, 'Недостаточно золота!', '#fb7185', 14); return; }
+      player.gold -= cost;
+      if (type === 'atk') player.atk += 5; else player.def += 2;
+      audio.lvl(); closeModals();
+      addFloat(player.x, player.y - 26, 'ЧАРЫ НАЛОЖЕНЫ!', '#c084fc', 16);
+    };
+
+    // Инвентарь
+    window.toggleInv = () => {
+      const m = document.getElementById('invModal');
+      m.classList.toggle('hidden');
+      if (!m.classList.contains('hidden')) renderInv();
+    };
+    function renderInv() {
+      const eq = document.getElementById('equipGrid');
+      const labels = { weapon: '⚔️ Оружие', armor: '🛡️ Броня', ring: '💍 Кольцо', amulet: '📿 Амулет' };
+      eq.innerHTML = Object.keys(labels).map(k => {
+        const it = player.equip[k];
+        return `<div class="inv-slot p-2 rounded-lg text-center text-[10px] ${it ? 'rarity-' + it.rarity : 'text-zinc-500'}">
+          <div class="font-bold">${it ? it.name : labels[k]}</div>
+        </div>`;
+      }).join('');
+      const bag = document.getElementById('bagGrid');
+      bag.innerHTML = '';
+      for (let i = 0; i < 16; i++) {
+        const it = player.bag[i];
+        const d = document.createElement('div');
+        d.className = `inv-slot aspect-square rounded-lg flex items-center justify-center text-lg cursor-pointer ${it ? 'rarity-' + it.rarity : ''}`;
+        if (it) {
+          d.textContent = it.slot === 'weapon' ? '⚔️' : it.slot === 'armor' ? '🛡️' : it.slot === 'ring' ? '💍' : '📿';
+          d.onmouseenter = () => {
+            document.getElementById('itemTooltip').innerHTML = `<b class="rarity-${it.rarity}">${it.name}</b> • ${it.atk ? 'Атк +' + it.atk + ' ' : ''}${it.def ? 'Защ +' + it.def + ' ' : ''}${it.hp ? 'HP +' + it.hp : ''}`;
+          };
+          d.onclick = () => {
+            const old = player.equip[it.slot];
+            player.equip[it.slot] = it;
+            player.bag.splice(i, 1);
+            if (old) player.bag.push(old);
+            audio.loot(); renderInv();
+          };
+        }
+        bag.appendChild(d);
+      }
+    }
+
+    // Ввод
+    window.addEventListener('keydown', e => {
+      keys[e.code] = true;
+      if (!gameStarted) return;
+      if (e.code === 'Digit1') castSkill(0);
+      if (e.code === 'Digit2') castSkill(1);
+      if (e.code === 'Digit3') castSkill(2);
+      if (e.code === 'KeyQ') usePotion('hp');
+      if (e.code === 'KeyR') usePotion('mp');
+      if (e.code === 'KeyE') interactNPC();
+      if (e.code === 'Escape') window.closeTeleportMenu();
+      if (e.code === 'KeyI' || e.code === 'Tab') { e.preventDefault(); toggleInv(); }
+      if (e.code === 'Space') playerAttack();
+      if ((e.code === 'ShiftLeft' || e.code === 'ShiftRight') && !e.repeat && player && !player.dead && player.dashCd <= 0) {
+        const len = Math.hypot(player.facingX, player.facingY) || 1;
+        player.dashX = player.facingX / len; player.dashY = player.facingY / len;
+        player.dashTimer = 0.18; player.dashCd = 1.0;
+      }
+    });
+    window.addEventListener('keyup', e => keys[e.code] = false);
+    canvas.addEventListener('mousemove', e => { mouse.x = e.clientX; mouse.y = e.clientY; });
+    canvas.addEventListener('mousedown', () => { mouse.down = true; if (gameStarted) playerAttack(); });
+    window.addEventListener('mouseup', () => mouse.down = false);
+    document.querySelectorAll('[data-skill]').forEach(b => b.addEventListener('click', () => castSkill(+b.dataset.skill)));
+    document.getElementById('btnHpPot').addEventListener('click', () => usePotion('hp'));
+    document.getElementById('btnMpPot').addEventListener('click', () => usePotion('mp'));
+    document.getElementById('btnInv').addEventListener('click', toggleInv);
+    document.getElementById('autoFightBtn').addEventListener('click', () => {
+      autoFight = !autoFight;
+      document.getElementById('autoFightBtn').textContent = autoFight ? '⚔️ АВТО: ВКЛ' : '⚔️ АВТО: ВЫКЛ';
+    });
+
+    // Основной цикл обновления
+    function update(dt) {
+      if (!gameStarted || !player) return;
+      dayTime += dt * 0.04;
+      if (shake > 0) shake = Math.max(0, shake - dt * 28);
+      if (bossRespawnTimer > 0) {
+        bossRespawnTimer -= dt;
+        if (bossRespawnTimer <= 0) { spawnEnemy('boss', BOSS_X, BOSS_Y); spawnEnemy('boss_swamp', SWAMP_BOSS_X, SWAMP_BOSS_Y); spawnEnemy('boss_frost', FROST_BOSS_X, FROST_BOSS_Y); spawnEnemy('boss_void', VOID_BOSS_X, VOID_BOSS_Y); }
+      }
+
+      if (player.buffTimer > 0) {
+        player.buffTimer -= dt;
+        if (player.buffTimer <= 0) player.buff = null;
+      }
+
+      const st = getTotalStats();
+      if (!player.dead) {
+        player.dashCd = Math.max(0, (player.dashCd || 0) - dt);
+        if (player.dashTimer > 0) {
+          const dashStep = Math.min(dt, player.dashTimer) * 520;
+          const dx = player.dashX * dashStep, dy = player.dashY * dashStep;
+          const nx = player.x + dx, ny = player.y + dy;
+          if (!isSolid(nx, player.y)) player.x = nx;
+          if (!isSolid(player.x, ny)) player.y = ny;
+          player.dashTimer = Math.max(0, player.dashTimer - dt);
+        }
+        player.atkCd = Math.max(0, player.atkCd - dt);
+        player.skillCds = player.skillCds.map(v => Math.max(0, v - dt));
+        player.mp = Math.min(player.maxMp, player.mp + 6 * dt);
+        if (isSafe(player.x, player.y)) player.hp = Math.min(st.maxHp, player.hp + 20 * dt);
+
+        let mx = 0, my = 0;
+        if (keys['KeyW'] || keys['ArrowUp']) my--;
+        if (keys['KeyS'] || keys['ArrowDown']) my++;
+        if (keys['KeyA'] || keys['ArrowLeft']) mx--;
+        if (keys['KeyD'] || keys['ArrowRight']) mx++;
+
+        if ((mx !== 0 || my !== 0) && player.dashTimer <= 0) {
+          const l = Math.hypot(mx, my);
+          mx /= l; my /= l;
+          player.facingX = mx; player.facingY = my;
+          const nx = player.x + mx * st.spd * dt;
+          const ny = player.y + my * st.spd * dt;
+          if (!isSolid(nx, player.y)) player.x = nx;
+          if (!isSolid(player.x, ny)) player.y = ny;
+        } else if (autoFight) {
+          let nearest = null, minD = 420;
+          enemies.forEach(e => { const d = Math.hypot(e.x - player.x, e.y - player.y); if (d < minD) { minD = d; nearest = e; } });
+          if (nearest) {
+            const dx = nearest.x - player.x, dy = nearest.y - player.y, d = Math.hypot(dx, dy) || 1;
+            player.facingX = dx / d; player.facingY = dy / d;
+            if (d > player.range - 15) {
+              const nx = player.x + (dx / d) * st.spd * dt, ny = player.y + (dy / d) * st.spd * dt;
+              if (!isSolid(nx, player.y)) player.x = nx;
+              if (!isSolid(player.x, ny)) player.y = ny;
+            } else playerAttack();
+          }
+        }
+        if (mouse.down) {
+          const wx = mouse.x + camera.x, wy = mouse.y + camera.y;
+          const dx = wx - player.x, dy = wy - player.y, d = Math.hypot(dx, dy) || 1;
+          player.facingX = dx / d; player.facingY = dy / d;
+          playerAttack();
+        }
+      }
+
+      // Сундуки и лут
+      chests.forEach(c => {
+        if (!c.opened && Math.hypot(player.x - c.x, player.y - c.y) < 34) {
+          c.opened = true;
+          const g = 35 + Math.floor(Math.random() * 40);
+          player.gold += g; audio.loot();
+          addFloat(c.x, c.y - 16, `+${g} 🪙`, '#fbbf24', 15);
+          if (Math.random() < 0.65) dropLoot(c.x, c.y + 12, false);
+          advanceQuest('chest');
+        }
+      });
+      drops = drops.filter(d => {
+        if (Math.hypot(player.x - d.x, player.y - d.y) < 28 && player.bag.length < 16) {
+          player.bag.push(d.item); audio.loot();
+          addFloat(player.x, player.y - 26, `+ ${d.item.name}`, d.color, 13);
+          return false;
+        }
+        return true;
+      });
+
+      // Враги и боссы
+      enemies.forEach(e => {
+        e.atkCd = Math.max(0, e.atkCd - dt);
+        e.x += e.knockX * dt; e.y += e.knockY * dt;
+        e.knockX *= 0.85; e.knockY *= 0.85;
+        const pDist = Math.hypot(player.x - e.x, player.y - e.y);
+        const aggro = !player.dead && !isSafe(player.x, player.y) && pDist < (isBoss(e) ? 440 : 250);
+        if (aggro) {
+          const dx = player.x - e.x, dy = player.y - e.y, d = Math.hypot(dx, dy) || 1;
+          if (e.ranged && d < 200) {
+            if (e.atkCd <= 0) {
+              e.atkCd = 1.7;
+              projectiles.push({ x: e.x, y: e.y, vx: (dx / d) * 230, vy: (dy / d) * 230, color: '#cbd5e1', radius: 4, dmg: e.atk, life: 1.0, fromEnemy: true });
+            }
+          } else if (d > e.radius + player.radius + 5) {
+            const nx = e.x + (dx / d) * e.speed * dt, ny = e.y + (dy / d) * e.speed * dt;
+            if (!isSolid(nx, e.y) && !isSafe(nx, e.y)) e.x = nx;
+            if (!isSolid(e.x, ny) && !isSafe(e.x, ny)) e.y = ny;
+          } else if (e.atkCd <= 0) {
+            e.atkCd = isBoss(e) ? (e.phase === 2 ? 0.85 : 1.1) : 1.05;
+            damagePlayer(e.atk);
+          }
+
+          if (isBoss(e)) {
+            e.aoeCd -= dt;
+            if (e.aoeCd <= 0) {
+              e.aoeCd = e.phase === 2 ? 3.2 : 4.8;
+              telegraphs.push({ x: player.x, y: player.y, r: 84, timer: 1.1, maxTimer: 1.1, dmg: 36 });
+              if (e.phase === 2) telegraphs.push({ x: e.x, y: e.y, r: 120, timer: 1.3, maxTimer: 1.3, dmg: 32 });
+            }
+            if (e.phase === 2) {
+              e.minionCd -= dt;
+              if (e.minionCd <= 0) {
+                e.minionCd = 14;
+                const mType = e.type === 'boss_forest' ? 'goblin' : 'skeleton';
+                spawnEnemy(mType, e.x + 56, e.y);
+                spawnEnemy(mType, e.x - 56, e.y);
+              }
+            }
+          }
+        }
+      });
+
+      // Телеграфы AoE
+      telegraphs = telegraphs.filter(t => {
+        t.timer -= dt;
+        if (t.timer <= 0) {
+          burst(t.x, t.y, '#fb7185', 22, 160);
+          if (Math.hypot(player.x - t.x, player.y - t.y) < t.r) damagePlayer(t.dmg);
+          return false;
+        }
+        return true;
+      });
+
+      // Снаряды
+      projectiles = projectiles.filter(p => {
+        p.x += p.vx * dt; p.y += p.vy * dt; p.life -= dt;
+        if (p.life <= 0 || isSolid(p.x, p.y)) return false;
+        if (p.fromPlayer) {
+          for (const e of enemies) {
+            if (Math.hypot(e.x - p.x, e.y - p.y) < e.radius + p.radius) {
+              damageEnemy(e, p.dmg, p.vx / 1400, p.vy / 1400, p.isCrit);
+              return false;
+            }
+          }
+        } else if (p.fromEnemy && Math.hypot(player.x - p.x, player.y - p.y) < player.radius + p.radius) {
+          damagePlayer(p.dmg); return false;
+        }
+        return true;
+      });
+
+      // Боты
+      bots.forEach(b => {
+        b.moveTimer -= dt;
+        if (b.moveTimer <= 0) {
+          b.moveTimer = 2 + Math.random() * 3;
+          b.tx = VILLAGE_X + (Math.random() - 0.5) * 600;
+          b.ty = VILLAGE_Y + (Math.random() - 0.5) * 600;
+        }
+        const dx = b.tx - b.x, dy = b.ty - b.y, d = Math.hypot(dx, dy);
+        if (d > 8) { b.x += (dx / d) * 65 * dt; b.y += (dy / d) * 65 * dt; }
+      });
+
+      // Частицы и всплывающий текст
+      particles = particles.filter(p => { p.x += p.vx * dt; p.y += p.vy * dt; p.life -= dt; return p.life > 0; });
+      floats = floats.filter(f => { f.y += f.vy * dt; f.life -= dt; return f.life > 0; });
+
+      // Камера
+      camera.x = player.x - canvas.width / 2 + (Math.random() - 0.5) * shake;
+      camera.y = player.y - canvas.height / 2 + (Math.random() - 0.5) * shake;
+
+      // Обновление локации
+      const newZone = isSafe(player.x, player.y) ? 'Деревня Пепла'
+        : Math.hypot(player.x - BOSS_X, player.y - BOSS_Y) < 480 ? 'Арена Пепла'
+        : Math.hypot(player.x - FOREST_BOSS_X, player.y - FOREST_BOSS_Y) < 480 ? 'Проклятый Лес'
+        : Math.hypot(player.x - RUINS_BOSS_X, player.y - RUINS_BOSS_Y) < 480 ? 'Руины Предков'
+        : Math.hypot(player.x-SWAMP_BOSS_X,player.y-SWAMP_BOSS_Y)<480 ? 'Гнилые Топи'
+        : Math.hypot(player.x-FROST_BOSS_X,player.y-FROST_BOSS_Y)<480 ? 'Ледяные Пики'
+        : Math.hypot(player.x-VOID_BOSS_X,player.y-VOID_BOSS_Y)<480 ? 'Разлом Бездны'
+        : 'Пепельные Пустоши';
+      if (newZone !== currentZone) {
+        currentZone = newZone;
+        const b = document.getElementById('zoneBanner');
+        b.textContent = currentZone; b.style.opacity = '1';
+        setTimeout(() => b.style.opacity = '0', 2200);
+      }
+
+      // HUD
+      document.getElementById('hudClassIcon').textContent = player.icon;
+      document.getElementById('hudName').textContent = player.name;
+      document.getElementById('hudClassLvl').textContent = `${player.raceName} ${player.className} • Ур. ${player.lvl}`;
+      document.getElementById('hudGold').textContent = player.gold;
+      document.getElementById('hudHpBar').style.width = `${Math.max(0, (player.hp / st.maxHp) * 100)}%`;
+      document.getElementById('hudHpText').textContent = `${Math.ceil(player.hp)} / ${st.maxHp}`;
+      document.getElementById('hudMpBar').style.width = `${Math.max(0, (player.mp / player.maxMp) * 100)}%`;
+      document.getElementById('hudMpText').textContent = `${Math.ceil(player.mp)} / ${player.maxMp}`;
+      document.getElementById('hudXpBar').style.width = `${Math.min(100, (player.xp / player.xpNeed) * 100)}%`;
+      document.getElementById('hpPotCount').textContent = player.hpPots;
+      document.getElementById('mpPotCount').textContent = player.mpPots;
+      const buffEl = document.getElementById('hudBuffBadge');
+      if (player.buff) { buffEl.classList.remove('hidden'); buffEl.textContent = `Бафф: ${Math.ceil(player.buffTimer)}с`; }
+      else buffEl.classList.add('hidden');
+
+      for (let i = 0; i < 3; i++) {
+        const cdEl = document.getElementById(`skCd${i}`);
+        if (player.skillCds[i] > 0) { cdEl.classList.remove('hidden'); cdEl.textContent = player.skillCds[i].toFixed(1); }
+        else cdEl.classList.add('hidden');
+      }
+
+      // Подсказка NPC
+      const nearPortal = TELEPORTS.find(t=>Math.hypot(player.x-t.x,player.y-t.y)<66);
+      const nearNpc = npcs.find(n => Math.hypot(player.x - n.x, player.y - n.y) < 70);
+      const hint = document.getElementById('interactHint');
+      if (nearPortal) { hint.classList.remove('hidden'); hint.textContent = `[E] Активировать: ${nearPortal.name}`; }
+      else if (nearNpc) { hint.classList.remove('hidden'); hint.textContent = `[E] ${nearNpc.name}`; }
+      else hint.classList.add('hidden');
+
+      // Полоса босса (для всех 3 боссов!)
+      const activeBoss = enemies.find(e => isBoss(e) && Math.hypot(player.x - e.x, player.y - e.y) < 580);
+      const bossHud = document.getElementById('bossHud');
+      const respEl = document.getElementById('bossRespawnText');
+      if (activeBoss) {
+        bossHud.classList.remove('hidden');
+        respEl.classList.add('hidden');
+        const bossTitleEl = document.getElementById('bossTitle');
+        const bossBarEl = document.getElementById('bossHpBar');
+        if (activeBoss.type === 'boss') {
+          bossTitleEl.textContent = activeBoss.phase === 2 ? '🔥 ПОВЕЛИТЕЛЬ ПЕПЛА (ФАЗА II) 🔥' : '☠ ПОВЕЛИТЕЛЬ ПЕПЛА ☠';
+          bossTitleEl.className = 'font-pixel text-[10px] md:text-xs text-rose-400 mb-1 tracking-wider';
+          bossBarEl.className = 'h-full bg-gradient-to-r from-red-900 via-rose-600 to-amber-500 transition-all duration-100';
+        } else if (activeBoss.type === 'boss_forest') {
+          bossTitleEl.textContent = activeBoss.phase === 2 ? '🌿 ДРЕВНИЙ ЭНТ (ЯРОСТЬ ЛЕСА) 🌿' : '🌲 ДРЕВНИЙ ЭНТ 🌲';
+          bossTitleEl.className = 'font-pixel text-[10px] md:text-xs text-emerald-400 mb-1 tracking-wider';
+          bossBarEl.className = 'h-full bg-gradient-to-r from-emerald-950 via-emerald-600 to-lime-400 transition-all duration-100';
+        } else if (activeBoss.type === 'boss_ruins') {
+          bossTitleEl.textContent = activeBoss.phase === 2 ? '💀 КОРОЛЬ-ЛИЧ (ПОВЕЛИТЕЛЬ ТЬМЫ) 💀' : '👑 КОРОЛЬ-ЛИЧ';
+          bossTitleEl.className = 'font-pixel text-[10px] md:text-xs text-sky-400 mb-1 tracking-wider';
+          bossBarEl.className = 'h-full bg-gradient-to-r from-indigo-950 via-sky-600 to-cyan-300 transition-all duration-100';
+        } else {
+          const bossColors = {boss_swamp:['☠️ МАТРИАРХ ТОПЕЙ','#a3e635','from-lime-950 via-lime-600 to-emerald-300'],boss_frost:['❄️ ЛЕДЯНОЙ КОЛОСС','#7dd3fc','from-cyan-950 via-sky-600 to-white'],boss_void:['🌀 ПОЖИРАТЕЛЬ БЕЗДНЫ','#c084fc','from-violet-950 via-purple-600 to-fuchsia-300']};
+          const bc = bossColors[activeBoss.type] || ['БОСС','#fff','from-zinc-900 via-zinc-600 to-white'];
+          bossTitleEl.textContent = activeBoss.phase === 2 ? `${bc[0]} — ФАЗА II` : bc[0];
+          bossTitleEl.style.color = bc[1];
+          bossTitleEl.className = 'font-pixel text-[10px] md:text-xs mb-1 tracking-wider';
+          bossBarEl.className = `h-full bg-gradient-to-r ${bc[2]} transition-all duration-100`;
+        }
+        bossBarEl.style.width = `${Math.max(0, (activeBoss.hp / activeBoss.maxHp) * 100)}%`;
+        document.getElementById('bossHpText').textContent = `${Math.ceil(activeBoss.hp)} / ${activeBoss.maxHp}`;
+      } else if (!enemies.find(e => e.type === 'boss') && bossRespawnTimer > 0) {
+        bossHud.classList.remove('hidden');
+        document.getElementById('bossHpBar').style.width = '0%';
+        document.getElementById('bossHpText').textContent = 'ПОВЕРЖЕН';
+        respEl.classList.remove('hidden');
+        respEl.textContent = `Возрождение через ${Math.ceil(bossRespawnTimer)} сек.`;
+      } else bossHud.classList.add('hidden');
+    }
+
+    // Детализированные пиксельные модели персонажей
+    function drawCharacter(x, y, cfg = {}) {
+      const t = dayTime * (cfg.speed || 1);
+      const moving = !!cfg.moving;
+      const bob = moving ? Math.sin(t * 11) * 2 : Math.sin(t * 3) * 0.7;
+      const step = moving ? Math.sin(t * 11) * 3 : 0;
+      const scale = cfg.scale || 1;
+      const body = cfg.body || '#64748b';
+      const trim = cfg.trim || '#e2e8f0';
+      const cloak = cfg.cloak || '#1e293b';
+      const skin = cfg.skin || '#e8b98b';
+      const facing = cfg.facing || 1;
+      ctx.save();
+      ctx.translate(Math.round(x), Math.round(y + bob));
+      ctx.scale(scale, scale);
+
+      // Тень и свечение
+      ctx.fillStyle = 'rgba(0,0,0,.38)';
+      ctx.beginPath(); ctx.ellipse(0, 10, 13, 5, 0, 0, Math.PI * 2); ctx.fill();
+      if (cfg.glow) {
+        ctx.globalAlpha = .18;
+        ctx.fillStyle = cfg.glow;
+        ctx.beginPath(); ctx.arc(0, -5, 24, 0, Math.PI * 2); ctx.fill();
+        ctx.globalAlpha = 1;
+      }
+
+      // Ноги, сапоги и плащ
+      ctx.fillStyle = cloak;
+      ctx.fillRect(-9, -1, 18, 12);
+      ctx.fillStyle = body;
+      ctx.fillRect(-7, 3 + step, 5, 8);
+      ctx.fillRect(2, 3 - step, 5, 8);
+      ctx.fillStyle = '#171717';
+      ctx.fillRect(-8, 9 + step, 7, 3);
+      ctx.fillRect(1, 9 - step, 7, 3);
+
+      // Руки
+      ctx.fillStyle = skin;
+      ctx.fillRect(-11, -9, 4, 10);
+      ctx.fillRect(7, -9, 4, 10);
+      ctx.fillStyle = body;
+      ctx.fillRect(-12, -10, 5, 7);
+      ctx.fillRect(7, -10, 5, 7);
+
+      // Корпус с окантовкой
+      ctx.fillStyle = cloak;
+      ctx.fillRect(-9, -13, 18, 17);
+      ctx.fillStyle = body;
+      ctx.fillRect(-7, -12, 14, 14);
+      ctx.fillStyle = trim;
+      ctx.fillRect(-6, -11, 2, 11);
+      ctx.fillRect(4, -11, 2, 11);
+      ctx.fillStyle = '#27272a';
+      ctx.fillRect(-3, -8, 6, 8);
+      ctx.fillStyle = trim;
+      ctx.fillRect(-2, -7, 4, 2);
+
+      // Голова и волосы/шлем
+      ctx.fillStyle = skin;
+      ctx.fillRect(-6, -24, 12, 11);
+      ctx.fillRect(-8, -21, 2, 5);
+      ctx.fillRect(6, -21, 2, 5);
+      ctx.fillStyle = cfg.hair || '#292524';
+      ctx.fillRect(-7, -26, 14, 5);
+      ctx.fillRect(-6, -23, 3, 3);
+      ctx.fillRect(3, -23, 3, 3);
+      // Лицо, глаза и блик
+      ctx.fillStyle = '#1f2937';
+      ctx.fillRect(facing > 0 ? 2 : -4, -19, 2, 2);
+      ctx.fillStyle = '#fff';
+      ctx.fillRect(facing > 0 ? 3 : -4, -19, 1, 1);
+      ctx.fillStyle = '#9a5b45';
+      ctx.fillRect(-2, -15, 4, 1);
+
+      // Классные элементы
+      if (cfg.kind === 'warrior') {
+        ctx.fillStyle = '#94a3b8'; ctx.fillRect(-9, -27, 18, 4);
+        ctx.fillRect(-7, -30, 14, 4);
+        ctx.fillStyle = '#fbbf24'; ctx.fillRect(-2, -26, 4, 3);
+      } else if (cfg.kind === 'mage') {
+        ctx.fillStyle = '#6d28d9';
+        ctx.beginPath(); ctx.moveTo(-9, -24); ctx.lineTo(0, -39); ctx.lineTo(9, -24); ctx.fill();
+        ctx.fillStyle = '#c4b5fd'; ctx.fillRect(-2, -34, 4, 3);
+        ctx.fillStyle = '#a78bfa'; ctx.fillRect(-10, -5, 20, 3);
+      } else if (cfg.kind === 'rogue') {
+        ctx.fillStyle = '#064e3b'; ctx.fillRect(-8, -26, 16, 5);
+        ctx.fillRect(-7, -22, 14, 3);
+        ctx.fillStyle = '#34d399'; ctx.fillRect(-7, -18, 14, 2);
+      } else if (cfg.kind === 'paladin') {
+        ctx.fillStyle = '#facc15'; ctx.fillRect(-9, -27, 18, 4);
+        ctx.fillRect(-2, -32, 4, 10);
+        ctx.fillStyle = '#fff7cc'; ctx.fillRect(-1, -30, 2, 6);
+      } else if (cfg.kind === 'necromancer') {
+        ctx.fillStyle = '#0f172a'; ctx.fillRect(-10, -26, 20, 5);
+        ctx.fillRect(-8, -31, 16, 5);
+        ctx.fillStyle = '#5eead4'; ctx.fillRect(-4, -19, 3, 2); ctx.fillRect(2, -19, 3, 2);
+      }
+
+      // Оружие в ведущей руке
+      ctx.save();
+      ctx.translate(facing * 9, -7);
+      if (cfg.weapon === 'staff') {
+        ctx.fillStyle = '#78350f'; ctx.fillRect(-1, -2, 3, 22);
+        ctx.fillStyle = cfg.glow || '#c084fc';
+        ctx.fillRect(-3, -7, 7, 7);
+        ctx.fillStyle = '#fff'; ctx.fillRect(-1, -5, 3, 3);
+      } else if (cfg.weapon === 'bow') {
+        ctx.strokeStyle = '#a16207'; ctx.lineWidth = 2;
+        ctx.beginPath(); ctx.arc(0, 0, 10, -1.2, 1.2); ctx.stroke();
+        ctx.strokeStyle = '#e5e7eb'; ctx.lineWidth = 1;
+        ctx.beginPath(); ctx.moveTo(0, -9); ctx.lineTo(0, 9); ctx.stroke();
+      } else if (cfg.weapon !== 'none') {
+        ctx.fillStyle = '#cbd5e1'; ctx.fillRect(-1, -13, 3, 19);
+        ctx.fillStyle = '#fbbf24'; ctx.fillRect(-4, 1, 9, 3);
+        ctx.fillStyle = '#64748b'; ctx.fillRect(-1, 4, 3, 5);
+      }
+      ctx.restore();
+      ctx.restore();
+    }
+
+    // Отдельные монстры: силуэт и детали зависят от вида существа
+    function drawMonster(e, style, boss) {
+      const t = dayTime * (boss ? 0.8 : 1.25);
+      const hit = Math.min(1, Math.hypot(e.knockX || 0, e.knockY || 0) / 18);
+      const bob = Math.sin(t * 5) * (boss ? 1.8 : 1.2);
+      const facing = player.x >= e.x ? 1 : -1;
+      const s = style.scale || 1;
+      ctx.save();
+      ctx.translate(Math.round(e.x), Math.round(e.y + bob));
+      ctx.scale(s, s);
+      ctx.fillStyle = 'rgba(0,0,0,.42)';
+      ctx.beginPath(); ctx.ellipse(0, 9, boss ? 22 : 13, 5, 0, 0, Math.PI*2); ctx.fill();
+      if (style.glow) { ctx.globalAlpha=.16; ctx.fillStyle=style.glow; ctx.beginPath(); ctx.arc(0,-8,boss?35:20,0,Math.PI*2); ctx.fill(); ctx.globalAlpha=1; }
+      if (e.type === 'goblin') {
+        // Низкий юркий гоблин с длинными ушами и грубой бронёй
+        ctx.fillStyle='#365314'; ctx.fillRect(-8,-5,16,12);
+        ctx.fillStyle='#4d7c0f'; ctx.fillRect(-7,-17,14,13);
+        ctx.fillStyle='#65a30d'; ctx.fillRect(-13,-16,7,4); ctx.fillRect(6,-16,7,4);
+        ctx.fillStyle='#84cc16'; ctx.fillRect(-15,-17,4,3); ctx.fillRect(11,-17,4,3);
+        ctx.fillStyle='#1a2e05'; ctx.fillRect(-5,-19,10,4);
+        ctx.fillStyle='#fef08a'; ctx.fillRect(facing>0?2:-4,-13,3,3); ctx.fillRect(facing>0?-4:2,-13,3,3);
+        ctx.fillStyle='#7c2d12'; ctx.fillRect(-6,1,5,8); ctx.fillRect(2,1,5,8);
+        ctx.fillStyle='#292524'; ctx.fillRect(-7,8,7,3); ctx.fillRect(1,8,7,3);
+        ctx.fillStyle='#a16207'; ctx.fillRect(facing*9,-9,3,15); ctx.fillStyle='#d6d3d1'; ctx.fillRect(facing*8,-13,5,6);
+      } else if (e.type === 'skeleton') {
+        // Костяной лучник с рёбрами и пустыми глазницами
+        ctx.fillStyle='#e7e5e4'; ctx.fillRect(-5,-19,10,9); ctx.fillRect(-7,-17,3,5); ctx.fillRect(4,-17,3,5);
+        ctx.fillStyle='#292524'; ctx.fillRect(-4,-16,3,3); ctx.fillRect(2,-16,3,3);
+        ctx.fillStyle='#a8a29e'; ctx.fillRect(-2,-11,4,3);
+        ctx.fillStyle='#e5e7eb'; ctx.fillRect(-6,-8,12,12);
+        ctx.fillStyle='#78716c'; for(let yy=-7;yy<3;yy+=3){ctx.fillRect(-5,yy,10,1);}
+        ctx.fillStyle='#e7e5e4'; ctx.fillRect(-9,-7,3,12); ctx.fillRect(6,-7,3,12);
+        ctx.fillRect(-5,5,3,6); ctx.fillRect(3,5,3,6); ctx.fillStyle='#57534e'; ctx.fillRect(-6,10,5,2); ctx.fillRect(2,10,5,2);
+        ctx.strokeStyle='#a16207'; ctx.lineWidth=2; ctx.beginPath(); ctx.arc(facing*10,-3,9,-1.2,1.2); ctx.stroke();
+        ctx.strokeStyle='#e7e5e4'; ctx.lineWidth=1; ctx.beginPath(); ctx.moveTo(facing*10,-12); ctx.lineTo(facing*10,6); ctx.stroke();
+      } else if (e.type === 'boss_forest') {
+        // Древний энт: ствол, ветвистые рога, мох и светящиеся глаза
+        ctx.fillStyle='#422006'; ctx.fillRect(-13,-12,26,23); ctx.fillRect(-9,-22,18,13);
+        ctx.fillStyle='#713f12'; ctx.fillRect(-19,-8,8,7); ctx.fillRect(11,-8,8,7);
+        ctx.fillRect(-18,-8,5,18); ctx.fillRect(13,-8,5,18);
+        ctx.fillStyle='#854d0e'; ctx.fillRect(-7,-28,5,12); ctx.fillRect(2,-30,5,14);
+        ctx.fillStyle='#a3e635'; ctx.fillRect(-12,-34,3,10); ctx.fillRect(9,-34,3,10); ctx.fillRect(-17,-29,7,3); ctx.fillRect(10,-29,7,3);
+        ctx.fillStyle='#bef264'; ctx.fillRect(-7,-19,4,3); ctx.fillRect(4,-19,4,3);
+        ctx.fillStyle='#166534'; ctx.fillRect(-14,-13,8,5); ctx.fillRect(7,-14,9,5); ctx.fillRect(-5,3,5,5);
+        ctx.fillStyle='#365314'; ctx.fillRect(-10,10,8,4); ctx.fillRect(3,10,8,4);
+        ctx.strokeStyle='#a3e635'; ctx.lineWidth=2; ctx.beginPath(); ctx.moveTo(-17,-5);ctx.lineTo(-24,5);ctx.moveTo(17,-5);ctx.lineTo(24,5);ctx.stroke();
+      } else if (e.type === 'boss_ruins') {
+        // Король-лич: корона, костяная маска, мантия и магический посох
+        ctx.fillStyle='#172554'; ctx.fillRect(-15,-9,30,22); ctx.fillRect(-11,-22,22,15);
+        ctx.fillStyle='#bae6fd'; ctx.fillRect(-9,-24,18,13); ctx.fillStyle='#0f172a'; ctx.fillRect(-7,-21,5,4); ctx.fillRect(2,-21,5,4);
+        ctx.fillStyle='#38bdf8'; ctx.fillRect(-6,-20,3,2); ctx.fillRect(3,-20,3,2);
+        ctx.fillStyle='#fbbf24'; ctx.fillRect(-11,-29,22,4); ctx.fillRect(-9,-34,4,7); ctx.fillRect(-2,-37,4,10); ctx.fillRect(5,-34,4,7);
+        ctx.fillStyle='#1e3a8a'; ctx.fillRect(-20,-2,7,18); ctx.fillRect(13,-2,7,18);
+        ctx.fillStyle='#0c4a6e'; ctx.fillRect(-11,11,8,4); ctx.fillRect(3,11,8,4);
+        ctx.fillStyle='#7dd3fc'; ctx.fillRect(facing*16,-12,3,27); ctx.fillRect(facing*13,-17,9,6); ctx.fillStyle='#e0f2fe'; ctx.fillRect(facing*15,-16,5,4);
+      } else if (e.type === 'boss') {
+        // Повелитель пепла: тяжёлый демон с рогами, наплечниками и клинком
+        ctx.fillStyle='#450a0a'; ctx.fillRect(-15,-12,30,25); ctx.fillStyle='#991b1b'; ctx.fillRect(-12,-18,24,19);
+        ctx.fillStyle='#7f1d1d'; ctx.fillRect(-20,-13,9,12); ctx.fillRect(11,-13,9,12);
+        ctx.fillStyle='#f97316'; ctx.fillRect(-7,-23,14,9); ctx.fillStyle='#fef2f2'; ctx.fillRect(-6,-21,4,3); ctx.fillRect(3,-21,4,3);
+        ctx.fillStyle='#fbbf24'; ctx.fillRect(-10,-29,4,10); ctx.fillRect(6,-29,4,10); ctx.fillRect(-13,-32,5,4); ctx.fillRect(8,-32,5,4);
+        ctx.fillStyle='#fecaca'; ctx.fillRect(-6,-8,12,3); ctx.fillStyle='#7f1d1d'; ctx.fillRect(-8,2,16,4);
+        ctx.fillStyle='#292524'; ctx.fillRect(-12,11,9,4); ctx.fillRect(3,11,9,4);
+        ctx.fillStyle='#991b1b'; ctx.fillRect(facing*18,-10,5,15); ctx.fillStyle='#e5e7eb'; ctx.fillRect(facing*19,-22,4,17); ctx.fillStyle='#fbbf24'; ctx.fillRect(facing*17,-7,8,3);
+        if(e.phase===2){ctx.strokeStyle='#fb923c';ctx.lineWidth=2;ctx.beginPath();ctx.arc(0,-8,25+Math.sin(t*5)*2,0,Math.PI*2);ctx.stroke();}
+      } else if (e.type === 'boss_swamp') {
+        ctx.fillStyle='#365314'; ctx.fillRect(-24,-12,48,30); ctx.fillStyle='#4d7c0f'; ctx.fillRect(-20,-30,40,22); ctx.fillStyle='#bef264'; ctx.fillRect(-15,-24,8,5); ctx.fillRect(7,-24,8,5); ctx.fillStyle='#1a2e05'; ctx.fillRect(-28,-5,12,23); ctx.fillRect(16,-5,12,23); ctx.fillStyle='#a3e635'; ctx.fillRect(-18,15,12,7); ctx.fillRect(7,15,12,7);
+      } else if (e.type === 'boss_frost') {
+        ctx.fillStyle='#164e63'; ctx.fillRect(-24,-12,48,30); ctx.fillStyle='#67e8f9'; ctx.fillRect(-19,-29,38,20); ctx.fillStyle='#e0f2fe'; ctx.fillRect(-23,-35,9,13); ctx.fillRect(14,-35,9,13); ctx.fillRect(-8,-22,5,4); ctx.fillRect(5,-22,5,4); ctx.fillStyle='#0e7490'; ctx.fillRect(-29,-8,10,24); ctx.fillRect(19,-8,10,24);
+      } else if (e.type === 'boss_void') {
+        ctx.fillStyle='#312e81'; ctx.beginPath(); ctx.arc(0,-7,26,0,Math.PI*2); ctx.fill(); ctx.fillStyle='#a78bfa'; ctx.fillRect(-18,-28,36,8); ctx.fillRect(-10,-36,20,8); ctx.fillStyle='#f0abfc'; ctx.fillRect(-12,-12,7,5); ctx.fillRect(5,-12,7,5); ctx.strokeStyle='#c084fc'; ctx.lineWidth=4; ctx.beginPath(); ctx.arc(0,-7,34+Math.sin(t*4)*3,0,Math.PI*2); ctx.stroke();
+      } else if (e.type === 'frostling' || e.type === 'bogling' || e.type === 'voidling') {
+        const col=e.type==='frostling'?'#67e8f9':e.type==='bogling'?'#84cc16':'#a78bfa'; ctx.fillStyle=col; ctx.beginPath(); ctx.moveTo(-13,8);ctx.lineTo(-10,-10);ctx.lineTo(-4,-17);ctx.lineTo(3,-12);ctx.lineTo(11,-16);ctx.lineTo(14,8);ctx.closePath();ctx.fill();ctx.fillStyle='#111827';ctx.fillRect(-6,-7,4,4);ctx.fillRect(4,-7,4,4);
+      } else {
+        // Теневой слизень: полупрозрачное тело, блики и ядро
+        ctx.globalAlpha=.88; ctx.fillStyle=style.body||'#7e22ce';
+        ctx.beginPath(); ctx.moveTo(-13,7); ctx.quadraticCurveTo(-17,-8,-8,-15); ctx.quadraticCurveTo(0,-22,9,-14); ctx.quadraticCurveTo(17,-5,13,7); ctx.closePath(); ctx.fill(); ctx.globalAlpha=1;
+        ctx.fillStyle=style.trim||'#e9d5ff'; ctx.fillRect(-7,-13,5,3); ctx.fillRect(5,-13,5,3);
+        ctx.fillStyle='#1f2937'; ctx.fillRect(-6,-7,3,4); ctx.fillRect(4,-7,3,4);
+        ctx.fillStyle=style.glow||'#c084fc'; ctx.globalAlpha=.75; ctx.fillRect(-3,-2,6,5); ctx.globalAlpha=1;
+        ctx.fillStyle='rgba(255,255,255,.55)'; ctx.fillRect(-8,-15,4,2);
+      }
+      if (hit>.1) { ctx.globalAlpha=.25+hit*.3; ctx.fillStyle='#fff'; ctx.fillRect(-16,-28,32,38); }
+      ctx.restore();
+    }
+
+    // Отрисовка
+    function draw() {
+      ctx.fillStyle = '#0c0a0d';
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      if (!gameStarted || !player) return;
+
+      ctx.save();
+      ctx.translate(-Math.round(camera.x), -Math.round(camera.y));
+
+      const startX = Math.max(0, Math.floor(camera.x / TILE) - 1);
+      const endX = Math.min(MAP_W, Math.ceil((camera.x + canvas.width) / TILE) + 1);
+      const startY = Math.max(0, Math.floor(camera.y / TILE) - 1);
+      const endY = Math.min(MAP_H, Math.ceil((camera.y + canvas.height) / TILE) + 1);
+
+      for (let y = startY; y < endY; y++) {
+        for (let x = startX; x < endX; x++) {
+          const t = map[y][x];
+          const px = x * TILE, py = y * TILE;
+          if (t === 2) ctx.fillStyle = (x + y) % 2 ? '#3f3832' : '#39322c';
+          else if (x < 40) ctx.fillStyle = (x + y) % 2 ? '#1a2e22' : '#16271d';
+          else if (x > 72) ctx.fillStyle = (x + y) % 2 ? '#1e293b' : '#182231';
+          else ctx.fillStyle = (x + y) % 2 ? '#231f24' : '#1e1a1f';
+          ctx.fillRect(px, py, TILE, TILE);
+          if (t === 1) { ctx.fillStyle = '#18181b'; ctx.fillRect(px + 2, py + 2, TILE - 4, TILE - 4); }
+          else if (t === 3) { ctx.fillStyle = '#14532d'; ctx.fillRect(px + 4, py + 4, TILE - 8, TILE - 8); }
+          else if (t === 4) { ctx.fillStyle = '#334155'; ctx.fillRect(px + 4, py + 4, TILE - 8, TILE - 8); }
+        }
+      }
+
+      // Рунические круги арен всех трёх боссов
+      ctx.lineWidth = 3;
+      ctx.strokeStyle = 'rgba(244,63,94,0.38)';
+      ctx.beginPath(); ctx.arc(BOSS_X, BOSS_Y, 160, 0, Math.PI * 2); ctx.stroke();
+      ctx.strokeStyle = 'rgba(74,222,128,0.38)';
+      ctx.beginPath(); ctx.arc(FOREST_BOSS_X, FOREST_BOSS_Y, 150, 0, Math.PI * 2); ctx.stroke();
+      ctx.strokeStyle = 'rgba(56,189,248,0.38)';
+      ctx.beginPath(); ctx.arc(RUINS_BOSS_X, RUINS_BOSS_Y, 150, 0, Math.PI * 2); ctx.stroke();
+
+      // Светящиеся порталы между регионами
+      TELEPORTS.forEach((p,i)=>{ const pulse=1+Math.sin(dayTime*4+i)*.12; ctx.save(); ctx.translate(p.x,p.y); ctx.globalAlpha=.22; ctx.fillStyle=p.color; ctx.beginPath(); ctx.arc(0,0,30*pulse,0,Math.PI*2); ctx.fill(); ctx.globalAlpha=.9; ctx.strokeStyle=p.color; ctx.lineWidth=4; ctx.beginPath(); ctx.ellipse(0,-5,13*pulse,24*pulse,0,0,Math.PI*2); ctx.stroke(); ctx.fillStyle='#fff'; ctx.font='bold 17px sans-serif'; ctx.textAlign='center'; ctx.fillText(p.icon,0,6); ctx.restore(); });
+
+      // Костёр в деревне
+      ctx.fillStyle = '#fb923c'; ctx.beginPath(); ctx.arc(VILLAGE_X, VILLAGE_Y, 10 + Math.sin(dayTime * 20) * 2, 0, Math.PI * 2); ctx.fill();
+
+      // Телеграфы AoE
+      telegraphs.forEach(t => {
+        ctx.fillStyle = `rgba(239,68,68,${0.18 + (1 - t.timer / t.maxTimer) * 0.3})`;
+        ctx.beginPath(); ctx.arc(t.x, t.y, t.r, 0, Math.PI * 2); ctx.fill();
+        ctx.strokeStyle = '#ef4444'; ctx.lineWidth = 2; ctx.stroke();
+      });
+
+      // Сундуки
+      chests.forEach(c => {
+        ctx.fillStyle = c.opened ? '#52525b' : '#b45309';
+        ctx.fillRect(c.x - 10, c.y - 8, 20, 16);
+        if (!c.opened) { ctx.fillStyle = '#fde047'; ctx.fillRect(c.x - 2, c.y - 2, 4, 4); }
+      });
+
+      // Лут с лучами
+      drops.forEach(d => {
+        ctx.fillStyle = d.color + '44';
+        ctx.fillRect(d.x - 3, d.y - 36, 6, 36);
+        ctx.fillStyle = d.color;
+        ctx.fillRect(d.x - 5, d.y - 5, 10, 10);
+      });
+
+      // NPC — отдельные узнаваемые силуэты
+      npcs.forEach(n => {
+        const styles = {
+          quest: { body:'#b7791f', trim:'#fcd34d', cloak:'#713f12', hair:'#6b3f22', kind:'warrior', weapon:'none' },
+          shop: { body:'#d97706', trim:'#fde68a', cloak:'#78350f', hair:'#422006', kind:'warrior', weapon:'none' },
+          healer: { body:'#ec4899', trim:'#fbcfe8', cloak:'#831843', hair:'#7c2d12', kind:'mage', weapon:'staff', glow:'#f9a8d4' },
+          alchemist: { body:'#059669', trim:'#a7f3d0', cloak:'#064e3b', hair:'#365314', kind:'mage', weapon:'staff', glow:'#34d399' },
+          enchanter: { body:'#7c3aed', trim:'#ddd6fe', cloak:'#312e81', hair:'#1e1b4b', kind:'mage', weapon:'staff', glow:'#c084fc' }
+        };
+        drawCharacter(n.x, n.y, { ...(styles[n.role] || {}), moving:false, scale:1.05 });
+        ctx.fillStyle = '#fff'; ctx.font = 'bold 10px Inter'; ctx.textAlign = 'center';
+        ctx.strokeStyle = '#111'; ctx.lineWidth = 3; ctx.strokeText(n.name, n.x, n.y - 34);
+        ctx.fillText(n.name, n.x, n.y - 34);
+      });
+
+      // Игроки-боты с экипировкой и анимацией
+      bots.forEach((b, i) => {
+        const palette = [
+          {body:'#2563eb',trim:'#bfdbfe',cloak:'#172554',kind:'warrior',weapon:'sword'},
+          {body:'#059669',trim:'#a7f3d0',cloak:'#064e3b',kind:'rogue',weapon:'sword'},
+          {body:'#9333ea',trim:'#e9d5ff',cloak:'#3b0764',kind:'mage',weapon:'staff',glow:'#c084fc'},
+          {body:'#ea580c',trim:'#fed7aa',cloak:'#7c2d12',kind:'warrior',weapon:'sword'},
+          {body:'#db2777',trim:'#fbcfe8',cloak:'#831843',kind:'paladin',weapon:'sword'},
+          {body:'#ca8a04',trim:'#fef08a',cloak:'#713f12',kind:'necromancer',weapon:'staff',glow:'#5eead4'}
+        ][i % 6];
+        drawCharacter(b.x, b.y, { ...palette, moving:Math.hypot(b.tx-b.x,b.ty-b.y)>12, facing:b.tx>=b.x?1:-1 });
+        ctx.fillStyle = '#e5e7eb'; ctx.font = '9px Inter'; ctx.textAlign = 'center';
+        ctx.strokeStyle = '#111'; ctx.lineWidth = 3; ctx.strokeText(b.name, b.x, b.y - 33);
+        ctx.fillText(b.name, b.x, b.y - 33);
+      });
+
+      // Враги и боссы — разные силуэты и детали
+      enemies.forEach(e => {
+        const boss = isBoss(e);
+        let style;
+        if (e.type === 'boss') style = { body:e.phase===2?'#dc2626':'#7f1d1d', trim:'#fecaca', cloak:'#450a0a', hair:'#1c1917', kind:'warrior', weapon:'sword', scale:1.85, glow:'#ef4444' };
+        else if (e.type === 'boss_forest') style = { body:'#15803d', trim:'#bef264', cloak:'#14532d', hair:'#422006', kind:'warrior', weapon:'sword', scale:1.9, glow:'#4ade80' };
+        else if (e.type === 'boss_ruins') style = { body:'#0369a1', trim:'#bae6fd', cloak:'#172554', hair:'#0f172a', kind:'necromancer', weapon:'staff', scale:1.8, glow:'#38bdf8' };
+        else if (e.type === 'boss_swamp') style = {body:'#4d7c0f',trim:'#bef264',cloak:'#365314',hair:'#1a2e05',kind:'warrior',weapon:'sword',scale:2.2,glow:'#a3e635'};
+        else if (e.type === 'boss_frost') style = {body:'#0891b2',trim:'#cffafe',cloak:'#164e63',hair:'#e0f2fe',kind:'warrior',weapon:'sword',scale:2.15,glow:'#7dd3fc'};
+        else if (e.type === 'boss_void') style = {body:'#6b21a8',trim:'#e9d5ff',cloak:'#312e81',hair:'#f0abfc',kind:'necromancer',weapon:'staff',scale:2.35,glow:'#c084fc'};
+        else if (e.type === 'skeleton') style = { body:'#cbd5e1', trim:'#f8fafc', cloak:'#64748b', hair:'#e2e8f0', kind:'warrior', weapon:'sword' };
+        else if (e.type === 'goblin') style = { body:'#4d7c0f', trim:'#bef264', cloak:'#365314', hair:'#1a2e05', kind:'rogue', weapon:'sword' };
+        else style = { body:'#9333ea', trim:'#e9d5ff', cloak:'#581c87', hair:'#7e22ce', kind:'necromancer', weapon:'none', glow:'#c084fc' };
+        drawMonster(e, style, boss);
+        if (boss) {
+          ctx.fillStyle = '#fff'; ctx.font = 'bold 11px Inter'; ctx.textAlign = 'center';
+          ctx.strokeStyle = '#111'; ctx.lineWidth = 3; ctx.strokeText(e.name, e.x, e.y - 48);
+          ctx.fillText(e.name, e.x, e.y - 48);
+          if (e.phase === 2) {
+            ctx.strokeStyle = style.glow; ctx.globalAlpha=.55; ctx.lineWidth=2;
+            ctx.beginPath(); ctx.arc(e.x,e.y-8,34+Math.sin(dayTime*8)*3,0,Math.PI*2); ctx.stroke(); ctx.globalAlpha=1;
+          }
+        } else if (e.hp < e.maxHp) {
+          ctx.fillStyle = '#000'; ctx.fillRect(e.x - 14, e.y - e.radius - 15, 28, 4);
+          ctx.fillStyle = '#ef4444'; ctx.fillRect(e.x - 14, e.y - e.radius - 15, 28 * (e.hp / e.maxHp), 4);
+        }
+      });
+
+      // Игрок — внешний вид зависит от выбранного класса
+      if (!player.dead) {
+        const playerStyle = {
+          warrior:{body:'#b91c1c',trim:'#fecaca',cloak:'#450a0a',hair:'#78350f',kind:'warrior',weapon:'sword'},
+          mage:{body:'#7c3aed',trim:'#ddd6fe',cloak:'#2e1065',hair:'#1e1b4b',kind:'mage',weapon:'staff',glow:'#c084fc'},
+          rogue:{body:'#059669',trim:'#a7f3d0',cloak:'#022c22',hair:'#111827',kind:'rogue',weapon:'sword'},
+          paladin:{body:'#d4a017',trim:'#fef3c7',cloak:'#713f12',hair:'#f8fafc',kind:'paladin',weapon:'sword',glow:'#fde68a'},
+          necromancer:{body:'#0f766e',trim:'#99f6e4',cloak:'#042f2e',hair:'#111827',kind:'necromancer',weapon:'staff',glow:'#2dd4bf'}
+        }[player.classKey];
+        drawCharacter(player.x, player.y, { ...playerStyle, moving:!!(keys['w']||keys['a']||keys['s']||keys['d']||keys['ArrowUp']||keys['ArrowDown']||keys['ArrowLeft']||keys['ArrowRight']), facing:player.facingX>=0?1:-1, speed:1.25 });
+      }
+
+      // Снаряды и частицы
+      projectiles.forEach(p => { ctx.fillStyle = p.color; ctx.beginPath(); ctx.arc(p.x, p.y, p.radius, 0, Math.PI * 2); ctx.fill(); });
+      particles.forEach(p => { ctx.fillStyle = p.color; ctx.globalAlpha = Math.max(0, p.life); ctx.fillRect(p.x, p.y, p.size, p.size); ctx.globalAlpha = 1; });
+
+      // Всплывающий текст
+      floats.forEach(f => {
+        ctx.font = `bold ${f.size}px Inter`; ctx.textAlign = 'center';
+        ctx.fillStyle = f.color; ctx.globalAlpha = Math.max(0, f.life);
+        ctx.fillText(f.text, f.x, f.y); ctx.globalAlpha = 1;
+      });
+
+      ctx.restore();
+
+      // Пепел
+      ctx.fillStyle = 'rgba(255,255,255,0.22)';
+      ash.forEach(a => {
+        a.x = (a.x + a.vx * 0.016 + canvas.width) % canvas.width;
+        a.y = (a.y + a.vy * 0.016 + canvas.height) % canvas.height;
+        ctx.fillRect(a.x, a.y, a.s, a.s);
+      });
+
+      // Миникарта
+      const sx = miniCanvas.width / WORLD_W, sy = miniCanvas.height / WORLD_H;
+      miniCtx.fillStyle = '#111014'; miniCtx.fillRect(0, 0, miniCanvas.width, miniCanvas.height);
+      miniCtx.fillStyle = '#1f3a2c'; miniCtx.beginPath(); miniCtx.arc(VILLAGE_X * sx, VILLAGE_Y * sy, 9.5 * TILE * sx, 0, Math.PI * 2); miniCtx.fill();
+      miniCtx.fillStyle = '#4c1d24'; miniCtx.beginPath(); miniCtx.arc(BOSS_X * sx, BOSS_Y * sy, 10 * TILE * sx, 0, Math.PI * 2); miniCtx.fill();
+      miniCtx.fillStyle = '#14532d'; miniCtx.beginPath(); miniCtx.arc(FOREST_BOSS_X * sx, FOREST_BOSS_Y * sy, 8 * TILE * sx, 0, Math.PI * 2); miniCtx.fill();
+      miniCtx.fillStyle = '#0c4a6e'; miniCtx.beginPath(); miniCtx.arc(RUINS_BOSS_X * sx, RUINS_BOSS_Y * sy, 8 * TILE * sx, 0, Math.PI * 2); miniCtx.fill();
+      miniCtx.fillStyle = '#34d399'; npcs.forEach(n => miniCtx.fillRect(n.x * sx - 1.5, n.y * sy - 1.5, 3, 3));
+      miniCtx.fillStyle = '#fbbf24'; chests.forEach(c => { if (!c.opened) miniCtx.fillRect(c.x * sx - 1.5, c.y * sy - 1.5, 3, 3); });
+      miniCtx.fillStyle = '#38bdf8'; bots.forEach(b => miniCtx.fillRect(b.x * sx - 1.5, b.y * sy - 1.5, 3, 3));
+      enemies.forEach(e => {
+        miniCtx.fillStyle = e.type === 'boss' ? '#fb7185' : e.type === 'boss_forest' ? '#4ade80' : e.type === 'boss_ruins' ? '#38bdf8' : e.type==='boss_swamp'?'#a3e635':e.type==='boss_frost'?'#7dd3fc':e.type==='boss_void'?'#c084fc':'#ef4444';
+        const s = isBoss(e) ? 5 : 2;
+        miniCtx.fillRect(e.x * sx - s / 2, e.y * sy - s / 2, s, s);
+      });
+      TELEPORTS.forEach(t=>{miniCtx.fillStyle=t.color;miniCtx.fillRect(t.x*sx-2,t.y*sy-2,4,4);});
+      miniCtx.fillStyle = '#fff'; miniCtx.fillRect(player.x * sx - 2, player.y * sy - 2, 4, 4);
+    }
+
+    let last = performance.now();
+    function loop(now) {
+      const dt = Math.min(0.05, (now - last) / 1000);
+      last = now;
+      update(dt);
+      draw();
+      requestAnimationFrame(loop);
+    }
+    window.onload = () => requestAnimationFrame(loop);
+  </script>
+</body>
+</html>
